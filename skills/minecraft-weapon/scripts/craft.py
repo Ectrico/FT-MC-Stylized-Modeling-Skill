@@ -30,6 +30,12 @@ def paint(color, pattern, face, width, height):
                     tone+=(-20,9,0,0)[y%4]
                 if pattern=='slot' and width>4 and 1<y<height-2 and 1<x<width-2:
                     tone+=(-31,-29,16,0,0)[(x-y//3)%5]
+                if pattern=='crosshatch' and 1<x<width-2 and 1<y<height-2:
+                    # A recessed border, a staggered high point and two cut directions.
+                    u,v=(x+y)%6,(x-y)%6
+                    if x in (2,width-3) or y in (2,height-3):tone-=22
+                    elif not u or not v:tone-=18
+                    elif u==1 or v==1:tone+=10
                 if pattern=='metal' and y==1: tone+=11
                 if pattern=='panel' and width>9 and height>6:
                     if x in (2,width-3) and y in (2,height-3): tone-=52
@@ -56,13 +62,14 @@ class Model:
             children=[],visibility=True,export=True,locked=False,isOpen=False))
         return name
 
-    def box(self,group,name,center,size,color,pattern='edge',rotation=ZERO,pivot=None):
+    def box(self,group,name,center,size,color,pattern='edge',rotation=ZERO,pivot=None,face_styles=None):
         if len(size)!=3 or min(size)<=0: raise ValueError(name)
         key=uid()
         xyz=[max(1,ceil(i*self.density)) for i in size]
         faces={}
         for face,a,b in [('west',2,1),('east',2,1),('north',0,1),('south',0,1),('up',0,2),('down',0,2)]:
-            spec=(color,pattern,face,xyz[a],xyz[b])
+            tone,style=(face_styles or {}).get(face,(color,pattern))
+            spec=(tone,style,face,xyz[a],xyz[b])
             if spec not in self.tiles: self.tiles[spec]=[]
             item=dict(texture=0)
             self.tiles[spec].append(item)

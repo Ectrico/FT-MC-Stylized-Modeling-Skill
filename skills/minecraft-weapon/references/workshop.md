@@ -17,6 +17,22 @@ python $cli intake --target "./原工程.bbmodel" --motion "./动作一.mp4" "./
 - `style` 可以包含多个参考库。用户已配置并选定的库可直接从工作区配置读取路径。只有在用户明确其用途后才归类，切勿把所有风格样本都加入制作队列。
 - `stage=review` 一律表示待核对。是否制作由用户在对话里决定。命令行本身不会弹出确认框。
 
+## 三维原型与样本
+
+```powershell
+python $cli inspect "./原型.gma"
+$parts = @("base#frame=0,rail=0", "cover#shell=1@tag_cover")
+python $cli profile "./原型.gma" --part @parts --sections 4 20 35 57 84
+python $cli profile "./参考.obj" --axes=-x,y,z
+python $cli profile "./样本.geo.json" --group body
+python $cli study "./样本.bbmodel" --group shell handle
+```
+
+- `profile` 和 `audit` 省略 `--out` 时只读并返回完整 JSON。指定 `--out` 将生成对照图与数据文件，只在确认制作后写入新目录。命令可独立于工作区运行。`profile` 只看原型，`audit` 用候选 bbmodel 对照原型，后者省略 `--ref` 只作自身检查。
+- `--axes` 按长、宽、高列出原型坐标轴。第一轴从前到后递增。方块和 OBJ 默认 `z,x,y`，GMA 默认 `-x,y,z`。负号开头用等号传值。`--group` 隔离方块模型骨组及子组，排除无关的手臂和替换件。`--candidate-axes` 和 `--candidate-group` 对候选单独设置。单个原型支持未压缩方块 bbmodel、单几何体方块 geo.json、三角形或平面凸多边形 OBJ、下述 GMA。最多 50 万三角面。FBX、GLB 或其他网格需在可信工具里选定装配后导出三角形 OBJ，保留方向和单位。若无法读取，说明限制并确认替代依据。
+- GMA 支持未压缩 GMAD 2/3 包内成套的 MDL 48、VVD 4、DX90 VTX 7 三角列表，只读静态最高精度网格。`inspect` 最多列出 256 个模型、配套文件状态、部件各版本顶点数与骨名。`--part` 先给基础模型，再给附件。用完整包内路径或唯一文件名，`#` 后只选列出的部件，编号从 0 起，省略 `#` 则各取第 0 项。`@` 后指定基础模型的刚性挂点，省略则沿用原坐标。多模型包必须选定组合。不要执行包内脚本。程序不还原运行时偏移、动画、蒙皮变形、材质或脚本控制的装配，必须看图核实。
+- `study` 在全局统计之外默认列出直接包含方块最多的八组。`--group` 按名称查看选中组及子组，指定嵌套组时归入最近的已选组。`local_groups` 中 `tilt_axes` 和 `angles` 是各方块自身转角统计，`median_thickness` 是最短边中位数。`swatches` 取自各面实际 UV，`median_contrast` 记录采样明暗极差的中位数，`median_density` 为每单位纹素数。未嵌入的贴图没有色样。组统计可能包含不可见面，需打开贴图复查。
+
 ## 确认后管理素材
 
 ```powershell
@@ -29,17 +45,29 @@ python $cli frames "./参考.mp4" "./抽帧一" 0.2 0.45 0.78
 
 `init` 只运行一次。`--ref` 可省略或重复，按调用时目录解析并保存绝对路径。以后编辑 `workspace.json` 的 `references` 数组添加外部库，配置内的相对路径按工作区根解析。默认 `素材库` 可放子文件夹。`scan` 只更新本地 `index.json`，跳过隐藏目录、子目录联接和符号链接。`study` 仅读选定的 bbmodel，异常样本会有 notes 或 skipped。`frames` 只接受本地 MP4、MOV、MKV 和新目录，每次最多 48 个时间点。大文件可保留在原处。同一目标引用不同目录中的同名文件时，在制作记录里按原路径区分，避免把同名文件平铺复制进输入目录。
 
+## 确认后的造型复查
+
+```powershell
+python $cli profile "./原型.gma" --part @parts --detail 0 12 --detail 60 100 --out "./原型检查"
+python $cli audit "./草稿一.bbmodel" --ref "./原型.gma" --part @parts --detail 0 12 --detail 60 100 --out "./复查一"
+python $cli audit "./草稿二.bbmodel" --ref "./目标.obj" --sections 4 25 55 61 80 95 --detail 50 75 --angle 155 15 --out "./复查二"
+```
+
+- `geometry.png` 和 `geometry.json` 对照侧顶投影与截面。两者分别按各自全长归一为 100，横向和高度按各自包围盒居中。`size` 保留原单位长宽高，截面数值均按全长百分比。`--sections` 可指定 1 至 24 个大于 0 小于 100 的截面，默认 10 个。青色为原型，橙色为候选，投影灰色为重合区域。截面显示内部边线。
+- `--detail 起点 终点` 可重复至六次，按归一全长 0 到 100 裁切生成同角度、同倍率的 `details.png`。`--angle 水平角 俯角` 单位为度。裁切面保持开放，切口处看见的内部结构要与整件对照。局部白模不读取纹理或透明度。
+- 宽高相对变化超过 12%、截面形状差异 `FORM` 大于 0.08、投影交并比小于 90% 会提醒复核。形状差异是把两个截面各自缩放到单位框后，比较横纵各 20 条线上外缘跨度的平均绝对差。小于 10 像素的封闭空区忽略，其余按纵向交叠和中心位置近似匹配。小开口合并提示，详见 `views`。大面统计取边长至少 3 纹素、面积至少 64 纹素的完全不透明 UV。材质统计覆盖候选整体，不随几何选组裁切。数据是检查线索，始终由人验收。
+
 ## 版本
 
 ```powershell
 python $cli -w $w status
 python $cli -w $w new "道具 01" --brief "第一人称模型" --input "./目标.obj"
 python $cli -w $w status "道具 01"
-python $cli -w $w publish "道具 01" "./草稿一.bbmodel" --note "补齐背面与握把"
+python $cli -w $w publish "道具 01" "./草稿一.bbmodel" --ref "./目标.obj" --detail 65 100 --note "补齐背面与握把"
 python $cli -w $w accept "道具 01" --version 1
 ```
 
-`--input` 可重复，复制到 `制作项目/<名称>/输入`。脚本和工作副本放在同项目的 `草稿`，简报在 `project.json`，人工判断写入 `制作记录.md`。`publish` 要求可读的未压缩方块工程，已有贴图需内嵌 PNG。复制原字节，生成 `输出/v001`、四视图与报告，可用 `--clip 动画名` 增加 GIF。版本号递增。`accept` 仅用于明确验收，核对报告中的文件摘要，复制到 `已验收/<名称>/v001`，不覆盖旧档。修改候选后需要重新出稿。
+`--input` 可重复，复制到 `制作项目/<名称>/输入`。脚本和工作副本放在同项目的 `草稿`，简报在 `project.json`，人工判断写入 `制作记录.md`。`publish` 要求可读的未压缩方块工程，已有贴图需内嵌 PNG。复制原字节，生成 `输出/v001`、四视图、几何复查图与报告。支持上述 `audit` 的同组比对参数，指定局部范围时同时归档局部图。可用 `--clip 动画名` 增加 GIF。版本号递增。`accept` 仅用于明确验收，核对报告中的文件摘要，复制到 `已验收/<名称>/v001`，不覆盖旧档。修改候选后需要重新出稿。
 
 ## 独立预览
 

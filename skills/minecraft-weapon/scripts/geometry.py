@@ -1,0 +1,426 @@
+"""Static visual QA. Coordinates are longitudinal, transverse, vertical in % of overall length."""
+from pathlib import Path
+from math import isfinite, ceil
+import re
+import json
+from tempfile import TemporaryDirectory
+from PIL import Image, ImageDraw, ImageFont, ImageChops
+from inspect_asset import load, texture, digest
+from preview import Scene, FACES
+
+DEFAULT_CUTS=(5,15,28,37,45,55,65,75,86,95)
+CAP=500000
+
+def obj_faces(path):
+    """OBJ positions and planar convex polygons. Materials do not affect silhouette."""
+    pts=[]
+    with path.open(encoding='utf-8-sig',errors='replace') as source:
+        for no,line in enumerate(source,1):
+            fields=line.partition('#')[0].split()
+            if not fields: continue
+            if fields[0]=='v':
+                point=tuple(map(float,fields[1:4]))
+                if len(point)!=3 or not all(map(isfinite,point)) or len(pts)>=1500000:
+                    raise ValueError(f'OBJ 顶点错误或过多，第 {no} 行')
+                pts.append(point)
+            if fields[0]!='f':continue
+            face=[]
+            for field in fields[1:]:
+                n=int(field.split('/')[0])
+                if not n or not -len(pts)<=n<=len(pts): raise ValueError(f'OBJ 索引错误，第 {no} 行')
+                face.append(pts[n-1 if n>0 else n])
+            if len(face)<3:raise ValueError(f'OBJ 面错误，第 {no} 行')
+            if len(face)>3:
+                # A triangle fan can silently fill notches in concave faces.
+                normals=[]
+                for i,c in enumerate(face):
+                    a,b=face[i-2],face[i-1]
+                    x,y,z=(q-p for p,q in zip(a,b))
+                    u,v,w=(q-p for p,q in zip(b,c))
+                    normals.append((y*w-z*v,z*u-x*w,x*v-y*u))
+                axis=max(range(3),key=lambda j:max(abs(n[j]) for n in normals))
+                turns=[n[axis] for n in normals]
+                if min(turns)<0<max(turns):
+                    raise ValueError(f'OBJ 有凹多边形，请先三角化，第 {no} 行')
+            for i in range(2,len(face)):yield face[0],face[i-1],face[i]
+
+def bedrock(data):
+    geometries=data.get('minecraft:geometry') or [v for k,v in data.items() if k.startswith('geometry.')]
+    if len(geometries)!=1:raise ValueError('请提供单个几何体的 geo.json')
+    bones=geometries[0]['bones']
+    nodes={b['name']:dict(uuid='bone'+str(i),children=[]) for i,b in enumerate(bones)}
+    if len(bones)!=len(nodes):raise ValueError('骨骼重名')
+    roots=[];groups=[];elements=[]
+    def transform(item):
+        x,y,z=item.get('pivot',(0,0,0))
+        a,b,c=item.get('rotation',(0,0,0))
+        return dict(origin=[-x,y,z],rotation=[-a,-b,c])
+    for bone in bones:
+        node=nodes[bone['name']]
+        if bone.get('poly_mesh'):raise ValueError('含网格，请导出为 OBJ')
+        target=nodes[bone['parent']]['children'] if bone.get('parent') else roots
+        target.append(node)
+        groups.append(dict(name=bone['name'],uuid=node['uuid'],**transform(bone)))
+        for cube in bone.get('cubes',[]):
+            x,y,z=cube['origin']
+            w,h,l=cube['size']
+            key='cube'+str(len(elements))
+            node['children'].append(key)
+            item=dict(uuid=key,to=[-x,y+h,z+l],inflate=cube.get('inflate',bone.get('inflate',0)),**transform(cube))
+            item['from']=[-x-w,y,z]
+            elements.append(item)
+    return dict(elements=elements,groups=groups,outliner=roots)
+
+def bb_faces(d,groups=()):
+    if any(e.get('type')=='mesh' and e.get('visibility',True) for e in d['elements']):
+        raise ValueError('含网格元素的工程请先将可见网格导出为 OBJ')
+    # Static study also works with external textures and unpreviewable animation tracks.
+    scene=Scene(dict(d,animations=[],textures=[],elements=[dict(e,faces={}) for e in d['elements']]))
+    if groups:
+        nodes={u for u,g in scene.groups.items() if g['name'] in groups}
+        names={scene.groups[u]['name'] for u in nodes}
+        if names!=set(groups) or len(nodes)!=len(names):raise ValueError('指定的组不存在或重名')
+        for u in scene.order:
+            if scene.parents[u] in nodes:nodes.add(u)
+        scene.cubes=[c for c in scene.cubes if c[0] in nodes]
+    for points,_ in scene.vertices(0):
+        for a,b,c,e in FACES.values():
+            yield points[a],points[b],points[c]
+            yield points[c],points[e],points[a]
+
+def geometry(path,axes=None,parts=(),groups=(),model=None):
+    path=Path(path)
+    ext=path.suffix.lower()
+    if parts and ext!='.gma':raise ValueError('--part 仅用于 GMA')
+    geo=path.name.lower().endswith('.geo.json')
+    if groups and ext!='.bbmodel' and not geo:raise ValueError('--group 仅用于方块模型')
+    if ext=='.bbmodel':faces=bb_faces(model if model is not None else load(path),groups)
+    elif geo:faces=bb_faces(bedrock(load(path)),groups)
+    elif ext=='.obj':faces=obj_faces(path)
+    elif ext=='.gma':
+        from source_mesh import mesh
+        faces=mesh(path,parts)
+    else:raise ValueError('几何分析需要 GMA、OBJ、geo.json 或未压缩的方块 bbmodel')
+    axes=axes or ('-x,y,z' if ext=='.gma' else 'z,x,y')
+    fields=axes.lower().split(',')
+    if len(fields)!=3 or not all(re.fullmatch('[+-]?[xyz]',s) for s in fields) or len({s[-1] for s in fields})!=3:
+        raise ValueError('请按长、宽、高给出三个不同坐标轴，如 --axes=-x,y,z')
+    (a,sa),(b,sb),(c,sc)=[('xyz'.index(s[-1]),-1 if s.startswith('-') else 1) for s in fields]
+    triangles=[]
+    for tri in faces:
+        if len(triangles)>=CAP:raise ValueError('三角面超过 50 万，请选择局部或简化参考')
+        triangles.append(tuple((p[a]*sa,p[b]*sb,p[c]*sc) for p in tri))
+    if not triangles:raise ValueError('没有可用的三角面，请检查可见性或部件选择')
+    bounds=[(min(p[i] for t in triangles for p in t),max(p[i] for t in triangles for p in t)) for i in range(3)]
+    sizes=[hi-lo for lo,hi in bounds]
+    if not all(map(isfinite,sizes)) or sizes[0]<=1e-8 or max(sizes)>20*sizes[0]:
+        raise ValueError('请复查长轴方向、比例或隐藏远离主体的物件')
+    x0=bounds[0][0]
+    y0,z0=[(lo+hi)/2 for lo,hi in bounds[1:]]
+    scale=100/sizes[0]
+    norm=[tuple(((x-x0)*scale,(y-y0)*scale,(z-z0)*scale) for x,y,z in t) for t in triangles]
+    info=dict(file=path.name,axes=axes,triangles=len(norm),size=[round(x,6) for x in sizes],
+              origin=[x0,y0,z0],parts=list(parts),groups=list(groups))
+    return norm,info
+
+def cut(tris,x):
+    lines=[]
+    for tri in tris:
+        a,b,c=tri
+        if x<min(a[0],b[0],c[0]) or x>=max(a[0],b[0],c[0]):continue
+        points=[]
+        for p,q in ((a,b),(b,c),(c,a)):
+            if (p[0]>x)==(q[0]>x):continue
+            u=(x-p[0])/(q[0]-p[0])
+            points.append((p[1]+(q[1]-p[1])*u,p[2]+(q[2]-p[2])*u))
+        if len(points)==2 and points[0]!=points[1]:lines.append(points)
+    return lines
+
+def bounds(lines):
+    if not lines:return None
+    y,z=zip(*(p for line in lines for p in line))
+    return min(y),min(z),max(y),max(z)
+
+def dimensions(lines):
+    box=bounds(lines)
+    if box is None:return None
+    a,b,c,d=box
+    # Sample both outer walls at five heights. Internal cube boundaries don't enlarge them.
+    walls=[]
+    for s in (.05,.25,.5,.75,.95):
+        z=b+(d-b)*s
+        ys=[y0+(y1-y0)*(z-z0)/(z1-z0) for (y0,z0),(y1,z1) in lines if (z0>z)!=(z1>z)]
+        walls.append([round(min(ys),4),round(max(ys),4)] if ys else None)
+    return dict(width=round(c-a,5),height=round(d-b,5),bounds=[round(v,4) for v in box],walls=walls)
+
+def form(lines):
+    """Envelope from both orthogonal scan directions, scaled to isolate shape from size."""
+    bb=bounds(lines)
+    if not bb:return None
+    y0,z0,y1,z1=bb
+    if min(y1-y0,z1-z0)<1e-7:return None
+    result=[]
+    for axis in [0,1]:
+        for i in range(20):
+            x=bb[axis]+(bb[axis+2]-bb[axis])*(i+.5)/20
+            hits=[a[1-axis]+(x-a[axis])/(b[axis]-a[axis])*(b[1-axis]-a[1-axis])
+                  for a,b in lines if (a[axis]>x)!=(b[axis]>x)]
+            result.append((max(hits)-min(hits))/(bb[3-axis]-bb[1-axis]) if hits else 0)
+    return result
+
+def sections(ref,model,stations):
+    rows=[];drawings=[]
+    for x in stations:
+        left=cut(ref,x) if ref else []
+        right=cut(model,x) if model else []
+        origin,now=dimensions(left),dimensions(right)
+        row=dict(at=x,reference=origin,model=now)
+        if origin and now:
+            for key in ('width','height'):
+                if origin[key]>0:row[key+'_change_pct']=round(100*(now[key]/origin[key]-1),1)
+            a,b=form(left),form(right)
+            if a and b:row['shape_delta']=round(sum(abs(q-r) for q,r in zip(a,b))/len(a),4)
+        rows.append(row)
+        drawings.append((x,left,right))
+    return rows,drawings
+
+def projection(tris,axis,scale,height):
+    image=Image.new('L',(int(100*scale)+16,height),0)
+    draw=ImageDraw.Draw(image)
+    sign=-1 if axis==2 else 1
+    for tri in tris:
+        draw.polygon([(round(8+p[0]*scale),round(height/2+sign*p[axis]*scale)) for p in tri],fill=255)
+    return image
+
+def holes(im,scale):
+    """Connected background runs. Ignore the exterior and single-pixel raster noise."""
+    w,h=im.size
+    records=[];prev=[]
+    def find(r):
+        while records[r][0]!=r:
+            records[r][0]=records[records[r][0]][0]
+            r=records[r][0]
+        return r
+    for y in range(h):
+        row=im.crop((0,y,w,y+1)).tobytes()
+        cur=[];j=0
+        for match in re.finditer(b'\x00+',row):
+            l,r=match.span()
+            while j<len(prev) and prev[j][1]<=l:j+=1
+            k=j
+            parents=set()
+            while k<len(prev) and prev[k][0]<r:
+                parents.add(find(prev[k][2]))
+                k+=1
+            if parents:
+                root=min(parents)
+                a=records[root]
+                for other in parents-{root}:
+                    b=records[other];b[0]=root
+                    a[1]=min(a[1],b[1]);a[2]=max(a[2],b[2]);a[3]=min(a[3],b[3]);a[5]+=b[5]
+                a[1]=min(a[1],l);a[2]=max(a[2],r);a[4]=y+1;a[5]+=r-l
+            else:
+                root=len(records)
+                if root>100000:raise ValueError('投影噪点过多，请隔离单个模型')
+                records.append([root,l,r,y,y+1,r-l])
+            cur.append((l,r,root))
+        prev=cur
+    regions=[]
+    for i,(root,l,r,t,b,area) in enumerate(records):
+        if root!=i or not l or not t or r==w or b==h or area<10:continue
+        regions.append(dict(start=round((l-8)/scale,3),end=round((r-8)/scale,3),
+                    area=round(area/scale**2,5),height=round((b-t)/scale,3),
+                    center=round(((b+t)-h)/(2*scale),3)))
+    return sorted(regions,key=lambda r:r['start'])
+
+def unmatched(old,new):
+    # Match by longitudinal overlap and vertical proximity. A possible match is not proof.
+    remaining=list(new)
+    lost=[]
+    for a in sorted(old,key=lambda r:-r['area']):
+        def score(b):
+            overlap=min(a['end'],b['end'])-max(a['start'],b['start'])
+            if overlap<0 or abs(a['center']-b['center'])>max(a['height'],b['height'])/2+.5:return 0
+            return overlap/max(a['end']-a['start'],b['end']-b['start'],.01)
+        best=max(remaining,key=score,default=None)
+        if best and score(best)>.25:remaining.remove(best)
+        else:lost.append(a)
+    return lost,remaining
+
+def measure(ref,model,axis):
+    extent=max(abs(p[axis]) for geo in (ref,model) for t in geo for p in t)
+    k=min(48,3200/max(1,2*extent))
+    h=ceil(2*k*extent)+16
+    l=projection(ref,axis,k,h);r=projection(model,axis,k,h)
+    old=holes(l,k) if ref else []
+    new=holes(r,k) if model else []
+    item={'pixels_per_pct':round(k,3),'reference_openings':old,'model_openings':new}
+    if ref and model:
+        union=ImageChops.lighter(l,r).histogram()[255]
+        item['overlap']=round(ImageChops.darker(l,r).histogram()[255]/max(1,union),4)
+        lost,added=unmatched(old,new)
+        item.update(missing_openings=lost,extra_openings=added)
+    return item,(l,r)
+
+def materials(d):
+    images=[texture(t) for t in d.get('textures',[])]
+    count=solid=0
+    sample=[]
+    for e in d['elements']:
+        if not e.get('visibility',True) or e.get('type','cube')!='cube':continue
+        for key,f in e.get('faces',{}).items():
+            i=f.get('texture')
+            if i is None:continue
+            im=images[i];tx=d['textures'][i]
+            axes=[tx.get('uv_'+axis) or d['resolution'][axis] for axis in ('width','height')]
+            x,y,u,v=[round(c*im.size[j%2]/axes[j%2]) for j,c in enumerate(f['uv'])]
+            x,u=sorted((x,u));y,v=sorted((y,v))
+            if not (0<=x<u<=im.width and 0<=y<v<=im.height):continue
+            if min(u-x,v-y)<3 or (u-x)*(v-y)<64:continue
+            span=im.crop((x,y,u,v)).getextrema()
+            if span[-1][0]<255:continue
+            count+=1
+            if all(a==b for a,b in span):
+                solid+=1
+                sample.append(((u-x)*(v-y),e.get('name','')+'.'+key))
+    return dict(opaque_large_faces=count,flat=solid,examples=[name for _,name in sorted(sample,reverse=True)[:8]])
+
+def review(ref,model,rows,views,paint):
+    notes=[]
+    if not ref:notes.append('没有原型对照，仅检查候选自身')
+    for row in rows:
+        if not ref or not model:continue
+        x=row['at']
+        for key,label in [('width_change_pct','宽度'),('height_change_pct','高度')]:
+            d=row.get(key)
+            if d is not None and abs(d)>12:notes.append(f'{x:g}% 处{label}变化 {d:+.1f}%')
+        if row.get('shape_delta',0)>.08:notes.append(f'{x:g}% 处外轮廓截面形状差异明显')
+        if bool(row['reference'])!=bool(row['model']):notes.append(f'{x:g}% 处仅有一侧截面')
+    if not model:return notes
+    for name,v in views.items():
+        axis={'side':'侧视','top':'俯视'}[name]
+        if 'overlap' in v and v['overlap']<.9:notes.append(f"{axis}轮廓重合率 {v['overlap']:.1%}，复核对齐与外形")
+        for key,word in [('missing_openings','原型未匹配的开口'),('extra_openings','候选新增开口')]:
+            for hole in v.get(key,[]):
+                if hole['area']>=(.08 if key=='missing_openings' else .5):
+                    notes.append(f"{axis}{word}，位置 {hole['start']:g}–{hole['end']:g}%")
+        small=[a for a in v.get('extra_openings',v['model_openings']) if a['area']<.5]
+        if len(small)>=3:
+            notes.append(f"{axis}有 {len(small)} 个小开口，检查 {small[0]['start']:g}–{small[-1]['end']:g}% 的斜面接缝")
+        elif small:notes.append(f"{axis}有 {len(small)} 个小开口，请核对是否有意镂空")
+    if paint and paint['opaque_large_faces']>=5 and paint['flat']>.6*paint['opaque_large_faces']:
+        notes.append('大面 UV 中纯色比例较高，复查材质层次、分色与重复图案')
+    return notes
+
+def diagram(info,masks,cuts):
+    dark='#0c1723'
+    panel='#152536'
+    white='#edf4fc'
+    gray='#a6bbcc'
+    ref='#59e1c8'
+    cur='#ff9f6b'
+    shared='#95aab9'
+    width=1500
+    projection_height=[max(85,round(1340*min(0.45,r.height/r.width))) for l,r in masks]
+    start=162+sum(projection_height)
+    height=start+ceil(len(cuts)/4)*266+56
+    im=Image.new('RGB',(width,height),dark)
+    draw=ImageDraw.Draw(im)
+    def text(x,y,msg,size=18,color=gray):
+        draw.text((int(x),int(y)),msg,fill=color,font=ImageFont.load_default(size))
+    text(28,20,'GEOMETRY    /    STATIC REVIEW',27,white)
+    for i,(label,c) in enumerate([('REFERENCE',ref),('CANDIDATE',cur),('BOTH',shared)]):
+        x=900+i*202
+        draw.rectangle((x,27,x+16,43),fill=c);text(x+26,25,label,17,white)
+    text(28,62,'Length = 100     |     Equal scale on both axes     |     Station numbers run from front to rear')
+    yy=103
+    for (left,right),h,label in zip(masks,projection_height,('SIDE','TOP')):
+        draw.rounded_rectangle((24,yy,1476,yy+h+12),9,fill=panel)
+        text(42,yy+h/2-8,label)
+        w=min(1340,round(left.width*h/left.height))
+        ph=round(w/left.width*left.height)
+        x=122+(1340-w)//2
+        y=yy+6+(h-ph)//2
+        layer=Image.new('RGB',left.size,panel)
+        for m,c in [(left,ref),(right,cur),(ImageChops.darker(left,right),shared)]:
+            layer.paste(c,(0,0,*m.size),m)
+        im.paste(layer.resize((w,ph),Image.Resampling.LANCZOS),(x,y))
+        for pos,_,_ in cuts:
+            u=x+w*(8+pos*(left.width-16)/100)/left.width
+            for j in range(yy+6,yy+h+4,8):draw.line((u,j,u,j+3),fill='#dce4ea')
+        yy+=h+22
+    for i,(pos,a,b) in enumerate(cuts):
+        x=24+i%4*366;y=start+i//4*266
+        draw.rounded_rectangle((x,y,x+354,y+254),10,fill=panel)
+        text(x+16,y+13,f'{pos:g}%',19,white)
+        row=info['sections'][i]
+        if 'width_change_pct' in row:
+            w=row['width_change_pct']
+            change=row.get('height_change_pct',0)
+            shape=row.get('shape_delta',0)
+            color=cur if max(abs(w),abs(change))>12 or shape>.08 else gray
+            text(x+69,y+16,f'W {w:+.1f}%    H {change:+.1f}%    FORM {shape:.2f}',14,color)
+        if not (a or b):continue
+        y0,z0,y1,z1=bounds(a+b)
+        k=min(138/max(.01,y1-y0),164/max(.01,z1-z0))
+        for offset,lines,c in [(90,a,ref),(263,b,cur)]:
+            for line in lines:
+                coords=[(x+offset+(u-(y0+y1)/2)*k,y+131-(v-(z0+z1)/2)*k) for u,v in line]
+                draw.line(coords,fill=c,width=2)
+            if lines:
+                d=dimensions(lines)
+                text(x+offset-54,y+221,f"{d['width']:.2f} x {d['height']:.2f}",16,c)
+    text(28,height-40,'Sections include internal edges. FORM measures normalized envelope differences. Inspect openings in context.',17)
+    return im
+
+def analyze(source=None,reference=None,parts=(),axes=None,stations=DEFAULT_CUTS,groups=(),
+            candidate_axes=None,candidate_groups=(),model=None,details=(),angle=(-29,19)):
+    if len(details)>6 or any(not 0<=lo<hi<=100 for lo,hi in details):
+        raise ValueError('最多六个局部范围，起止位置在 0 到 100 之间且递增')
+    if not all(map(isfinite,angle)):raise ValueError('观察角度有误')
+    if not stations or len(stations)>24 or any(not 0<x<100 for x in stations):
+        raise ValueError('需要 1 至 24 个截面位置，每项大于 0 小于 100')
+    if not reference and (parts or axes or groups):raise ValueError('需指定原型 --ref')
+    stations=sorted(set(stations))
+    a,left=geometry(reference,axes,parts,groups) if reference else ([],None)
+    if left:left['sha256']=digest(reference)
+    if source and Path(source).suffix.lower()!='.bbmodel':raise ValueError('候选必须为 bbmodel')
+    if source and model is None:model=load(source)
+    b,right=geometry(source,candidate_axes,groups=candidate_groups,model=model) if source else ([],None)
+    if not (a or b):raise ValueError('需要原型或候选工程')
+    if right and Path(source).is_file():right['sha256']=digest(source)
+    rows,cuts=sections(a,b,stations)
+    views={};masks=[]
+    for name,axis in [('side',2),('top',1)]:
+        views[name],pair=measure(a,b,axis)
+        masks.append(pair)
+    paint=None
+    if model is not None:
+        try:paint=materials(model)
+        except (ValueError,IndexError,KeyError,TypeError,OSError):pass
+    notes=review(a,b,rows,views,paint)
+    for obj in [left,right]:
+        if obj and max(obj['size'])>obj['size'][0]*1.2:
+            notes.append(obj['file']+' 的主轴短于其他方向，请复核坐标轴或组选择')
+    if source and paint is None:notes.append('无法读取候选贴图，未统计材质')
+    info=dict(reference=left,model=right,units='percent of length, centered on bounds',
+              sections=rows,views=views,material=paint,notes=notes,verdict='manual_review')
+    images={'geometry.png':diagram(info,masks,cuts)}
+    if details:
+        from details import plate
+        info['details']=dict(ranges=details,angle=angle)
+        images['details.png']=plate(a,b,details,*angle)
+    return info,images
+
+def report(folder,**params):
+    if folder is not None and folder.exists():raise ValueError('复查目录已存在，请换新路径')
+    info,images=analyze(**params)
+    if folder is None:return info
+    folder.parent.mkdir(exist_ok=True,parents=True)
+    with TemporaryDirectory(dir=folder.parent) as temp:
+        dest=Path(temp)/'review'
+        dest.mkdir()
+        for name,im in images.items():im.save(dest/name)
+        (dest/'geometry.json').write_text(json.dumps(info,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')
+        dest.rename(folder)
+    return dict(review=str(folder.resolve()),notes=info['notes'],verdict=info['verdict'])

@@ -14,10 +14,15 @@ skills/minecraft-weapon/references/modeling.md
 skills/minecraft-weapon/references/workshop.md
 skills/minecraft-weapon/scripts/craft.py
 skills/minecraft-weapon/scripts/demo.py
+skills/minecraft-weapon/scripts/details.py
+skills/minecraft-weapon/scripts/geometry.py
 skills/minecraft-weapon/scripts/inspect_asset.py
 skills/minecraft-weapon/scripts/preview.py
+skills/minecraft-weapon/scripts/shapes.py
+skills/minecraft-weapon/scripts/source_mesh.py
 skills/minecraft-weapon/scripts/study.py
 skills/minecraft-weapon/scripts/workshop.py
+tests/test_geometry.py
 tests/test_workshop.py
 tools/release.py
 安装.cmd

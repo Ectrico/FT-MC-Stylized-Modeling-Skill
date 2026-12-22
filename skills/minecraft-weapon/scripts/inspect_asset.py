@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 TYPES = ('.bbmodel', '.geo.json', '.animation.json', '.animation_controllers.json',
-         '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.mov', '.mkv', '.obj', '.glb', '.fbx')
+         '.png', '.jpg', '.jpeg', '.webp', '.mp4', '.mov', '.mkv', '.gma', '.obj', '.glb', '.fbx')
 
 def digest(file):
     h = hashlib.sha256()
@@ -186,6 +186,9 @@ def check(d, portable=False, study=False):
 def inspect(path):
     path = Path(path)
     name = path.name.lower()
+    if name.endswith('.gma'):
+        from source_mesh import catalog
+        return catalog(path)
     if name.endswith('.bbmodel'):
         return check(load(path))
     if name.endswith('.geo.json'):
@@ -241,7 +244,7 @@ def scan(roots, onerror=None):
     return result
 
 # Discovery lists paths only. A folder can contain partial views, LODs or several models.
-MODEL_TYPES=('.bbmodel','.geo.json','.obj','.fbx','.glb')
+MODEL_TYPES=('.bbmodel','.geo.json','.gma','.obj','.fbx','.glb')
 IMAGE_TYPES=('.jpg','.jpeg','.png','.webp')
 VIDEO_TYPES=('.mp4','.mkv','.mov')
 

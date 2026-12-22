@@ -114,7 +114,8 @@ def status(root,name):
             'versions':versions(child(p,OUTPUT)),
             'accepted':versions(child(child(root,APPROVED),name))}
 
-def publish(root,name,source,note,clip=None):
+def publish(root,name,source,note,clip=None,**options):
+    from geometry import analyze
     from preview import sheet, motion
     folder=child(project(root,name),OUTPUT)
     number=max(versions(folder),default=0)+1
@@ -131,13 +132,20 @@ def publish(root,name,source,note,clip=None):
         summary=check(d,True)
         sheet(d).save(pending/'preview.png')
         if clip: motion(d,clip,pending/'motion.gif')
+        info,images=analyze(source=model,model=d,**options)
+        for filename_png,im in images.items():im.save(pending/filename_png)
+        write(pending/'geometry.json',info)
+        summary['notes'].extend(info['notes'])
         hashes={x.name:digest(x) for x in pending.iterdir()}
         write(pending/'report.json',dict(project=name,version=number,note=note,clip=clip,
-                    date=datetime.now(timezone.utc).isoformat(),sha256=hashes,review=summary))
+                    date=datetime.now(timezone.utc).isoformat(),sha256=hashes,review=summary,
+                    geometry=info['verdict'],details='details' in info))
         if dest.exists(): raise ValueError('版本已存在')
         pending.rename(dest)
-    return {'model':str(dest/filename),'preview':str(dest/'preview.png'),
+    result={'model':str(dest/filename),'preview':str(dest/'preview.png'),'geometry':str(dest/'geometry.png'),
             'version':number,'notes':summary['notes'],'accepted':False}
+    if 'details' in info:result['details']=str(dest/'details.png')
+    return result
 
 def accept(root,name,number):
     if number<=0: raise ValueError('需要有效版本号')
@@ -154,6 +162,8 @@ def accept(root,name,number):
         transfer(src/'report.json',report)
         info=load(report)
         expected={name+'_'+version+'.bbmodel','preview.png'}
+        if info.get('geometry'):expected.update(('geometry.png','geometry.json'))
+        if info.get('details'):expected.add('details.png')
         if info.get('clip'): expected.add('motion.gif')
         if info['version']!=number or info['project']!=name or set(info['sha256'])!=expected:
             raise ValueError('报告与项目不匹配')
@@ -185,6 +195,26 @@ def doctor():
             'ready':sys.version_info>=(3,10) and bool(pillow) and tuple(map(int,pillow.split('.')[:2]))>=(10,1),
             'ffmpeg':shutil.which('ffmpeg'),'ffprobe':shutil.which('ffprobe')}
 
+def comparison_options(parser,profile=False):
+    parser.add_argument('--part',action='extend',nargs='+',default=[],help='包内模型名、部件选择及挂点')
+    parser.add_argument('--axes',help='原型的长、宽、高坐标轴')
+    parser.add_argument('--group',action='extend',nargs='+',default=[],help='原型骨组，含子组')
+    parser.add_argument('--sections',type=float,nargs='+',help='沿全长的截面位置，单位为百分比')
+    parser.add_argument('--detail',nargs=2,type=float,action='append',default=[],metavar=('START','END'),
+                        help='局部白模对照的起止百分比，可重复')
+    parser.add_argument('--angle',nargs=2,type=float,default=(-29,19),help='局部图的水平角和俯角')
+    if not profile:
+        parser.add_argument('--ref',type=Path,help='三维原型')
+        parser.add_argument('--candidate-axes',help='候选的长、宽、高坐标轴')
+        parser.add_argument('--candidate-group',action='extend',nargs='+',default=[],help='候选骨组，含子组')
+
+def comparison(a):
+    options=dict(parts=a.part,axes=a.axes,groups=a.group,details=a.detail,angle=a.angle)
+    if a.sections:options['stations']=a.sections
+    if a.task=='profile':options['reference']=a.file
+    else:options.update(reference=a.ref,candidate_axes=a.candidate_axes,candidate_groups=a.candidate_group)
+    return options
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Blockbench 本地制作工坊')
     parser.add_argument('-w','--workspace',type=Path,default=Path.cwd())
@@ -193,11 +223,17 @@ def main(argv=None):
     s=sub.add_parser('intake',help='准备阶段只读清点，可传多个文件或目录')
     for flag,help_text in [('target','原型'),('style','风格样本'),('motion','动作参考')]:
         s.add_argument('--'+flag,nargs='+',action='extend',default=[],type=Path,help=help_text)
+    for task,description in [('profile','分析原型轮廓与截面'),('audit','复查方块候选并可与原型对照')]:
+        s=sub.add_parser(task,help=description)
+        s.add_argument('file',type=Path)
+        s.add_argument('--out',type=Path,help='新目录，省略时只读并返回 JSON')
+        comparison_options(s,task=='profile')
     sub.add_parser('init',help='初始化工作区').add_argument('--ref',action='append',default=[])
     sub.add_parser('scan',help='只读索引素材库')
     sub.add_parser('inspect',help='检查单个素材').add_argument('file',type=Path)
     s=sub.add_parser('study',help='汇总选定的方块模型风格')
     s.add_argument('files',type=Path,nargs='+')
+    s.add_argument('--group',nargs='+',action='extend',default=[],help='细看指定组及子组的造型与材质')
     s=sub.add_parser('frames',help='按指定秒数从本地视频截取参考帧')
     s.add_argument('file',type=Path)
     s.add_argument('output',type=Path)
@@ -213,6 +249,7 @@ def main(argv=None):
     s.add_argument('file',type=Path)
     s.add_argument('--note',required=True)
     s.add_argument('--clip')
+    comparison_options(s)
     s=sub.add_parser('accept',help='按版本号验收归档')
     s.add_argument('id')
     s.add_argument('--version',type=int,required=True)
@@ -231,10 +268,13 @@ def main(argv=None):
         from inspect_asset import intake
         return intake(a.target,a.style,a.motion)
     if a.task=='init':return start(root,a.ref)
+    if a.task in ('profile','audit'):
+        from geometry import report
+        return report(a.out,source=a.file if a.task=='audit' else None,**comparison(a))
     if a.task=='inspect':return inspect(a.file)
     if a.task=='study':
         from study import summarize
-        return summarize(a.files)
+        return summarize(a.files,a.group)
     if a.task=='frames':
         from study import frames
         return frames(a.file,a.output,a.seconds)
@@ -254,7 +294,7 @@ def main(argv=None):
     if a.task=='new':return create(root,a.id,a.brief,a.input)
     if a.task=='status':return status(root,a.id)
     if a.task=='demo':return demo(root,a.id)
-    if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip)
+    if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip,**comparison(a))
     if a.task=='accept':return accept(root,a.id,a.version)
 
 if __name__=='__main__':
