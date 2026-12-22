@@ -313,6 +313,21 @@ def review(ref,model,rows,views,paint):
         notes.append('大面 UV 中纯色比例较高，复查材质层次、分色与重复图案')
     return notes
 
+def opening_windows(views):
+    """Keep the largest unmatched small openings, one per neighbourhood."""
+    candidates=[]
+    for index,name in enumerate(('side','top')):
+        for record in views[name].get('extra_openings',[]):
+            if record['area']<.5:
+                x=(record['start']+record['end'])/2
+                candidates.append((record['area'],index,x,record['center']))
+    selected=[]
+    for _,i,x,y in sorted(candidates,reverse=True):
+        if not any(i==k and abs(x-u)<2.4 and abs(y-v)<1.25 for k,u,v in selected):
+            selected.append((i,x,y))
+            if len(selected)==8:break
+    return sorted(selected)
+
 def diagram(info,masks,cuts):
     dark='#0c1723'
     panel='#152536'
@@ -324,7 +339,9 @@ def diagram(info,masks,cuts):
     width=1500
     projection_height=[max(85,round(1340*min(0.45,r.height/r.width))) for l,r in masks]
     start=162+sum(projection_height)
+    windows=opening_windows(info['views'])
     height=start+ceil(len(cuts)/4)*266+56
+    if windows:height+=46+ceil(len(windows)/4)*202
     im=Image.new('RGB',(width,height),dark)
     draw=ImageDraw.Draw(im)
     def text(x,y,msg,size=18,color=gray):
@@ -371,6 +388,23 @@ def diagram(info,masks,cuts):
             if lines:
                 d=dimensions(lines)
                 text(x+offset-54,y+221,f"{d['width']:.2f} x {d['height']:.2f}",16,c)
+    if windows:
+        base=start+ceil(len(cuts)/4)*266
+        text(28,base+10,'UNMATCHED OPENINGS    /    Candidate silhouette at projected scale. Check each marked area before and after editing.',17,white)
+        for j,(index,u,v) in enumerate(windows):
+            mask=masks[index][1]
+            x=24+j%4*366
+            y=base+46+j//4*202
+            name=('side','top')[index]
+            k=info['views'][name]['pixels_per_pct']
+            a,b=round(8+u*k),round(mask.height/2+v*k)
+            # Constant pixel scale keeps one-pixel slits visible, including at the margins.
+            crop=mask.crop((a-88,b-38,a+88,b+38))
+            tile=Image.new('RGB',crop.size,panel)
+            tile.paste(shared,(0,0,*crop.size),crop)
+            im.paste(tile.resize((352,152),Image.Resampling.NEAREST),(x,y+30))
+            draw.rectangle((x+148,y+86,x+204,y+126),outline=cur,width=2)
+            text(x+4,y+2,f'{name.upper()}    {u:.2f}%     offset {v:+.2f}',16,cur)
     text(28,height-40,'Sections include internal edges. FORM measures normalized envelope differences. Inspect openings in context.',17)
     return im
 

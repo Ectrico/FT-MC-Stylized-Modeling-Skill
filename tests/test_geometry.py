@@ -229,6 +229,16 @@ class Geometry(unittest.TestCase):
             self.assertAlmostEqual(a['width'],3/18*100,places=3)
             self.assertAlmostEqual(a['height'],(2.5+x*.015)/18*100,places=3)
 
+    def test_opening_windows(self):
+        def slit(x,y,area=.1):
+            return dict(start=x-.1,end=x+.1,area=area,center=y)
+        views={'side':dict(extra_openings=[slit(1,0),slit(1.1,.1,.02),slit(20,5,1)]),
+               'top':dict(extra_openings=[slit(1,0)])}
+        self.assertEqual(geo.opening_windows(views),[(0,1.,0),(1,1.,0)])
+        views['side']['extra_openings']=[slit(i*4,1) for i in range(15)]
+        self.assertEqual(len(geo.opening_windows(views)),8)
+        self.assertFalse(geo.opening_windows({'side':{},'top':{}}))
+
     def test_hole_runs(self):
         im=Image.new('L',(150,50))
         draw=ImageDraw.Draw(im)
