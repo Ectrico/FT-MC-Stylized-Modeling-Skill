@@ -1,0 +1,5 @@
+interface:
+  display_name: "FT Minecraft 风格化建模"
+  short_description: "按样本风格制作 Minecraft 基岩版方块模型、像素贴图和手持道具动画"
+  default_prompt: "用 $ft-mc-modeling 引导我准备素材，核对清单后问我是否开始制作。"
+  brand_color: "#087E80"

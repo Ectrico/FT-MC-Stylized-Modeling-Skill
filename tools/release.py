@@ -9,6 +9,9 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 LIST='public-files.txt'
+PROJECT='FT-MC-Stylized-Modeling-Skill'
+# Only the pre-rename history is allowed to use the previous Skill directory.
+LEGACY_TIP='9d365caa801ba6b8eb5d9f3e13a98a62f2eaf4a3'
 RULES=[
     r'(?i)(?<![a-z])[a-z]:[\\/]|/(?:Users|home)/[^/\s]+/|\\\\[\w.-]+\\',
     r'(?i)github_pat_[a-z0-9_]{12,}|gh[pousr]_\w{16,}|sk-[a-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----',
@@ -31,14 +34,15 @@ def screen(name,data):
         if re.search(pat,content,re.I):raise ValueError('疑似本地路径、敏感标识或嵌入数据 '+name)
     return content
 
-def allowed(text):
+def allowed(text,*,legacy=False):
+    prefix='skills/minecraft-weapon/' if legacy else 'skills/ft-mc-modeling/'
     paths=text.splitlines()
     for path in paths:
         if not re.fullmatch(r'(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+|安装\.cmd',path):
             raise ValueError('清单路径不规范')
         if path.split('/')[0] not in ('.githooks','skills','tools','tests') and '/' in path:
             raise ValueError('禁止额外顶层目录')
-        if path.startswith('skills/') and not path.startswith('skills/minecraft-weapon/'):
+        if path.startswith('skills/') and not path.startswith(prefix):
             raise ValueError('扩展包不可进入公开清单')
         if any(x.lower() in ('private','workspaces','.git','..','.') for x in path.split('/')):
             raise ValueError('禁止本地目录')
@@ -71,10 +75,10 @@ def blob(oid):
 def verify(path,oid):
     screen(path,blob(oid))
 
-def audit(rev=None):
+def audit(rev=None,*,legacy=False):
     items=entries(rev)
     if LIST not in items: raise ValueError('缺少公开清单')
-    expected=allowed(screen(LIST,blob(items[LIST])))
+    expected=allowed(screen(LIST,blob(items[LIST])),legacy=legacy)
     if set(items)!=expected:
         raise ValueError('公开清单与 Git 不一致 '+str(sorted(expected.symmetric_difference(items))[:6]))
     for name,oid in items.items():verify(name,oid)
@@ -83,9 +87,10 @@ def audit(rev=None):
 def history(extra=()):
     revs=git('rev-list','--all',*extra).decode().splitlines()
     if not revs:raise ValueError('没有提交')
+    legacy=set(git('rev-list',LEGACY_TIP).decode().splitlines()) if LEGACY_TIP in revs else set()
     for rev in revs:
         screen('提交说明 '+rev[:8],git('show','-s','--format=%B',rev))
-        audit(rev)
+        audit(rev,legacy=rev in legacy)
     return len(revs)
 
 def archive():
@@ -94,13 +99,13 @@ def archive():
     items=audit(rev)
     if items!=audit() or git('diff','--name-only'):
         raise ValueError('请先提交或收好未完成的公开修改')
-    path=ROOT/'dist'/('minecraft-weapon-'+rev[:10]+'.zip')
+    path=ROOT/'dist'/(PROJECT+'-'+rev[:10]+'.zip')
     path.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(path,'x',compression=zipfile.ZIP_DEFLATED) as out:
         for name,oid in sorted(items.items()):
             data=blob(oid)
             if name.endswith('.cmd'):data=data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')
-            out.writestr('Minecraft-Weapon-Skills/'+name,data)
+            out.writestr(PROJECT+'/'+name,data)
     print('已从公开提交生成',path)
 
 if __name__=='__main__':

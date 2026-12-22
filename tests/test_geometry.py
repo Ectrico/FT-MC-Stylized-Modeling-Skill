@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from PIL import Image, ImageDraw
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'skills'/'minecraft-weapon'/'scripts'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'skills'/'ft-mc-modeling'/'scripts'))
 from craft import Model
 import geometry as geo
 from inspect_asset import digest,inspect,load

@@ -1,13 +1,13 @@
 ---
-name: minecraft-weapon
-description: 直接调用时引导用户提供原型、风格样本和输出位置，核对清单并等用户确认后开工。为 Minecraft 和 Blockbench 制作或迭代枪械、坦克、直升机、其他载具和硬表面道具的方块模型与像素贴图，也支持手持道具第一人称动画。适用于从用户授权的模型与截图学习风格、对照视频设计动作、检查 bbmodel、输出可编辑版本与预览、按反馈归档。Use for Blockbench weapon, tank, helicopter, vehicle and prop modeling, pixel textures and first-person item animation.
+name: ft-mc-modeling
+description: 直接调用时引导用户提供原型、风格样本和输出位置，核对清单并等用户确认后开工。为 Minecraft 基岩版在 Blockbench 中制作或迭代枪械、坦克、直升机、其他载具和硬表面道具的方块模型与像素贴图，也支持手持道具第一人称动画。适用于从用户授权的模型与截图学习风格、对照视频设计动作、检查 bbmodel、输出可编辑版本与预览、按反馈归档。Use for Blockbench weapon, tank, helicopter, vehicle and prop modeling, pixel textures and first-person item animation.
 ---
 
-# Minecraft 模型工坊
+# FT Minecraft 风格化建模
 
 ## 先引导用户
 
-只发 `$minecraft-weapon` 或从入口打开时，第一轮只问一件事，等用户选择。不要先运行命令、扫描目录或生成示例。推荐的开场问题如下。
+只发 `$ft-mc-modeling`、`/ft-mc-modeling` 或从入口打开时，第一轮只问一件事，等用户选择。不要先运行命令、扫描目录或生成示例。推荐的开场问题如下。
 
 > 这次想做什么？可以选「新建模型」「修改模型或贴图」「做动画」「只学习或检查」「继续已有项目」，也可以直接告诉我目标。
 

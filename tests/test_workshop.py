@@ -5,12 +5,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
-sys.path[:0]=[str(ROOT),str(ROOT/'skills'/'minecraft-weapon'/'scripts')]
+sys.path[:0]=[str(ROOT),str(ROOT/'skills'/'ft-mc-modeling'/'scripts')]
 import install
 from tools import release
 from inspect_asset import check, digest, inspect, load
@@ -163,11 +164,44 @@ class Cases(unittest.TestCase):
         (dest/'SKILL.md').write_text('edited',encoding='utf8')
         with self.assertRaises(ValueError):install.run(home)
         self.assertEqual((dest/'SKILL.md').read_text(),'edited')
+    def test_release_names(self):
+        paths=(ROOT/'public-files.txt').read_text(encoding='utf8')
+        prefix=f'skills/{install.PUBLIC}/'
+        self.assertIn(prefix+'SKILL.md',release.allowed(paths))
+        previous=paths.replace(prefix,'skills/minecraft-weapon/')
+        with self.assertRaises(ValueError):release.allowed(previous)
+        self.assertEqual(release.allowed(previous,legacy=True),set(previous.splitlines()))
+        with self.assertRaises(ValueError):release.allowed(paths,legacy=True)
+        # Build from a clean, stand-alone repository, including its own manifest.
+        repo=self.root/'checkout'
+        repo.mkdir()
+        for name in release.allowed(paths):
+            dst=repo/name
+            dst.parent.mkdir(parents=True,exist_ok=True)
+            dst.write_bytes((ROOT/name).read_bytes())
+        def git(*args):
+            subprocess.run(['git','-c','user.name=Example','-c','user.email=example@localhost',*args],
+                           cwd=repo,check=True,capture_output=True)
+        git('init','-q')
+        git('add','.')
+        git('commit','-qm','init')
+        with patch.object(release,'ROOT',repo),patch('builtins.print'):
+            release.archive()
+        archive,=(repo/'dist').glob(release.PROJECT+'-*.zip')
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(set(z.namelist()),{release.PROJECT+'/'+p for p in paths.splitlines()})
+            z.extractall(self.root/'package')
+        home=self.root/'installed'
+        source=self.root/'package'/release.PROJECT
+        subprocess.run([sys.executable,str(source/'install.py'),'--home',str(home)],
+                       check=True,capture_output=True)
+        self.assertEqual(install.inventory(home/'skills'/install.PUBLIC),
+                         install.inventory(source/'skills'/install.PUBLIC))
     def test_guard(self):
         paths=(ROOT/'public-files.txt').read_text(encoding='utf8')
         self.assertIn('install.py',release.allowed(paths))
         for path in ['private/x.py','skills/other/SKILL.md','tests/raw.bbmodel',
-                     'tools/../x.py','skills/minecraft-weapon/ref.png','tools/private/a.py']:
+                     'tools/../x.py','skills/ft-mc-modeling/ref.png','tools/private/a.py']:
             with self.assertRaises(ValueError):release.allowed(paths+path+'\n')
         for data in (b'\0', b'a'*500, b'Q'+b':/user/asset', b'ghp_'+b'A'*22):
             with self.assertRaises(ValueError):release.screen('sample',data)

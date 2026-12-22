@@ -1,4 +1,4 @@
-"""Install a reviewed Skill in the current user's Codex home. No network operations."""
+"""Install a reviewed Skill in the selected local skills directory. No network operations."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,7 @@ from uuid import uuid4
 
 BASE=Path(__file__).resolve().parent
 STAMP='.workshop-install'
-PUBLIC='minecraft-weapon'
+PUBLIC='ft-mc-modeling'
 
 def plain(path):
     if path.is_symlink() or (path.exists() and getattr(path.lstat(),'st_file_attributes',0)&1024):
@@ -81,7 +81,7 @@ def run(home,extra=None,remove=False):
     return '已安装 '+str(dest)+('，原版备份在 '+str(backup) if old is not None else '')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description='本地安装或更新制作 Skill')
+    p=argparse.ArgumentParser(description='安装或更新 FT Minecraft 风格化建模 Skill')
     p.add_argument('--home',type=Path,default=Path(os.getenv('CODEX_HOME') or Path.home()/'.codex'))
     p.add_argument('--extra',type=Path,help='仅安装指定的受信任本地扩展目录')
     p.add_argument('--remove',action='store_true',help='移出技能目录并保留备份')
@@ -90,6 +90,6 @@ if __name__=='__main__':
         if sys.version_info<(3,10):raise ValueError('需要 Python 3.10 或更新版本')
         print(run(args.home.expanduser().resolve(),args.extra,args.remove))
         if not args.remove:
-            print('重启 Codex 后使用。渲染需要 Pillow 10.1 或更新版本。')
+            print('重新打开所用的 AI 客户端后使用。渲染需要 Pillow 10.1 或更新版本。')
     except (OSError,ValueError) as e:
         sys.exit('安装操作未完成。'+str(e))

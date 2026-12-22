@@ -10,6 +10,6 @@ if errorlevel 1 (
 if errorlevel 1 (
   echo Installation failed. Check Python 3.10+ and the message above.
 ) else (
-  echo Restart Codex and use $minecraft-weapon
+  echo Restart Codex and use $ft-mc-modeling
 )
 pause

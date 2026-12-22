@@ -1,10 +1,19 @@
-# Minecraft Weapon Skills
+# FT-MC-Stylized-Modeling-Skill
 
-用 Codex 和 Blockbench 制作可编辑的 Minecraft 枪械、坦克、直升机、其他载具与硬表面道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。有三维原型时还能查看同角度的局部白模、侧顶轮廓和横截面对照。
+**FT Minecraft AI 风格化建模技能** · Fission_Track Studio
 
-**第一次使用，只需在对话里发这一行**
+An AI-powered stylized modeling skill for Minecraft Bedrock Edition. It uses your asset library and reference meshes, images, or videos to create editable Blockbench models, pixel textures, and animations that match your art style.
 
-> $minecraft-weapon
+让 AI 从你的作品中分析造型、配色和动作风格，为 Minecraft 基岩版制作可编辑的 Blockbench 模型、像素贴图与第一人称动画。支持枪械、坦克、直升机、其他载具和硬表面道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。有三维原型时还能查看同角度的局部白模、侧顶轮廓和横截面对照。
+
+## 第一次使用
+
+安装后新开对话，发送对应的命令即可。
+
+| 客户端 | 调用方式 |
+| --- | --- |
+| Codex | `$ft-mc-modeling` |
+| DeepSeek Harness | `/ft-mc-modeling` |
 
 AI 会先问想做什么，再根据任务邀请你拖入文件、粘贴一个或多个目录，或用文字描述。已经给过的内容会直接沿用。你可以在最后的清单里确认素材分工、交付内容和保存位置，然后选「开始制作」「调整清单」或「暂时不做」。确认前只读核对，出稿后另行验收。
 
@@ -24,34 +33,36 @@ AI 会先问想做什么，再根据任务邀请你拖入文件、粘贴一个�
 
 ## 安装和更新
 
-1. 解压发行包或克隆仓库，打开包含 `install.py` 的目录。需要 Python 3.10 或更新版本。用 `python skills/minecraft-weapon/scripts/workshop.py doctor` 查看环境。若缺渲染依赖，在同一 Python 环境运行 `python -m pip install "Pillow>=10.1"`。视频功能另需 ffmpeg 和 ffprobe。
-2. Windows 双击 `安装.cmd`，其他系统运行 `python install.py`。安装器只复制本地文件，不联网。默认目标为 `$CODEX_HOME/skills/minecraft-weapon`，未设置时为 `~/.codex/skills/minecraft-weapon`。
-3. 重启 Codex，在模型项目里发 `$minecraft-weapon`。用 Blockbench 5 打开生成的 `.bbmodel` 检查工程。预览及检查工具可独立运行。
-4. 更新时重新运行安装器。已安装内容相同时不重复复制，有手改则停下。`python install.py --remove` 将受管理的安装移至 Codex 主目录的 `workshop-backups`。更新时也会备份旧版，项目与素材独立保留。
+1. 解压发行包或克隆仓库，打开包含 `install.py` 的目录。需要 Python 3.10 或更新版本。用 `python skills/ft-mc-modeling/scripts/workshop.py doctor` 查看环境。若缺渲染依赖，在同一 Python 环境运行 `python -m pip install "Pillow>=10.1"`。视频功能另需 ffmpeg 和 ffprobe。
+2. **Codex** 在 Windows 双击 `安装.cmd`，其他系统运行 `python install.py`。安装器只复制本地文件，不联网。默认目标为 `$CODEX_HOME/skills/ft-mc-modeling`，未设置时为 `~/.codex/skills/ft-mc-modeling`。
+3. **DeepSeek Harness** 在仓库根目录运行 `python install.py --home "$HOME/.dsh"`（PowerShell 或 Bash）。如果自定义了 Harness 主目录，请将 `--home` 指向该目录。
+4. 重启所用客户端，新建对话并发送上表对应的命令。用 Blockbench 5 打开生成的 `.bbmodel` 检查工程。
+
+更新时重新运行原安装命令。文件一致时跳过，有手动修改时保留现场。卸载时在原命令末尾添加 `--remove`。安装器把旧版移至对应主目录的 `workshop-backups`，项目与素材独立保留。
 
 ## 做自己的模型
 
 **有参考时**
 
-> $minecraft-weapon 我把目标侧视图、俯视图和两把我做过的样本放在工坊的素材库里了。请用样本判断材质和细节密度，为目标做一个可编辑的方块模型。保留可动件分组，先出第一版四视图。
+> $ft-mc-modeling 我把目标侧视图、俯视图和两把我做过的样本放在工坊的素材库里了。请用样本判断材质和细节密度，为目标做一个可编辑的方块模型。保留可动件分组，先出第一版四视图。
 
 **制作载具时**
 
-> $minecraft-weapon 用这份直升机网格做可编辑模型。我给的车模用来参考涂装，尺寸按同系列的机舱样本来。保留独立的主旋翼、尾旋翼和起落架，先做静态模型。
+> $ft-mc-modeling 用这份直升机网格做可编辑模型。我给的车模用来参考涂装，尺寸按同系列的机舱样本来。保留独立的主旋翼、尾旋翼和起落架，先做静态模型。
 
 可以混用不同用途的样本。优先按你的特别说明和项目约定，沿用同系列素材的比例、坐标与材质风格。通用新枪在缺少可比依据时，参考 [TaCZ 建模指南](https://tacwiki.mcma.club/zh/model_guide/model.html) 使用每米 48 格、枪口朝北、主体横向居中的约定。载具按自己的尺度与接地关系处理。AI 会在开工前列出假设。
 
 **已有模型时**
 
-> $minecraft-weapon 根据我给的工程和视频做一段第一人称检视，保留原材质和其他动画。重点核对手腕入画角度、换手接重和收尾，列出需要我在编辑器里复核的时间点。
+> $ft-mc-modeling 根据我给的工程和视频做一段第一人称检视，保留原材质和其他动画。重点核对手腕入画角度、换手接重和收尾，列出需要我在编辑器里复核的时间点。
 
 **迭代和验收时**
 
-> $minecraft-weapon 延续上个项目，第二版的握把位置保留，只修背面接缝，出第三版。
+> $ft-mc-modeling 延续上个项目，第二版的握把位置保留，只修背面接缝，出第三版。
 
-> $minecraft-weapon 这个项目的第三版验收通过，请归档。
+> $ft-mc-modeling 这个项目的第三版验收通过，请归档。
 
-素材学习发生在你的工作区。工具汇总选定样本的方块、色样、UV 密度和动作信息，Codex 结合目标视角与反馈编写本次的制作脚本。样本越有代表性，风格越好判断。没有固定的样本数，也不更新模型权重。请使用有权处理的素材。
+素材学习发生在你的工作区。工具汇总选定样本的方块、色样、UV 密度和动作信息，AI 结合目标视角与反馈编写本次的制作脚本。样本越有代表性，风格越好判断。没有固定的样本数，也不更新模型权重。请使用有权处理的素材。
 
 ## 文件放在哪里
 
@@ -71,19 +82,19 @@ AI 会先问想做什么，再根据任务邀请你拖入文件、粘贴一个�
   已验收/<项目名>/v001/     明确通过后生成的独立快照
 ```
 
-## 无需 Codex 的本地体验
+## 命令行体验
 
-在仓库根目录用 PowerShell 运行。直接运行命令行会立即执行指定操作，交互确认由 Codex 对话负责。下面使用新的演示工作区，已有工作区跳过初始化。
+在仓库根目录用 PowerShell 运行。直接运行命令行会立即执行指定操作，交互确认由 AI 客户端的对话负责。下面使用新的演示工作区，已有工作区跳过初始化。
 
 ```powershell
-$cli = "skills/minecraft-weapon/scripts/workshop.py"
+$cli = "skills/ft-mc-modeling/scripts/workshop.py"
 $w = "./workspaces/演示"
 python $cli -w $w init
 python $cli -w $w demo
 python $cli -w $w status Kite-03
 ```
 
-示例使用 68 个方块和 5 个分组生成原创扫描器 Kite-03，包含内嵌贴图与一段 2.4 秒的动画。重复运行会生成下一版。`publish` 也只在本机出稿。更多操作见 [工作区手册](skills/minecraft-weapon/references/workshop.md)、[造型与贴图](skills/minecraft-weapon/references/modeling.md)、[载具制作](skills/minecraft-weapon/references/vehicles.md) 和 [动画复查](skills/minecraft-weapon/references/animation.md)。
+示例使用 68 个方块和 5 个分组生成原创扫描器 Kite-03，包含内嵌贴图与一段 2.4 秒的动画。重复运行会生成下一版。`publish` 也只在本机出稿。更多操作见 [工作区手册](skills/ft-mc-modeling/references/workshop.md)、[造型与贴图](skills/ft-mc-modeling/references/modeling.md)、[载具制作](skills/ft-mc-modeling/references/vehicles.md) 和 [动画复查](skills/ft-mc-modeling/references/animation.md)。
 
 ## 能力范围
 

@@ -15,7 +15,7 @@
 !/tests/
 !/skills/
 /skills/*
-!/skills/minecraft-weapon/
+!/skills/ft-mc-modeling/
 **/__pycache__/
 *.pyc
 *.bbmodel
