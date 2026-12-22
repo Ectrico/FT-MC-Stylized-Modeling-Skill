@@ -68,6 +68,75 @@ class Geometry(unittest.TestCase):
         self.m=Model('specimen',density=7)
         self.group=self.m.group('case')
 
+    def test_profile_endpoints_front_back_and_inner_clearance(self):
+        from shapes import profile_edge
+        shell=self.m
+        profile=[(-3,0),(-2,1),(2,1),(3,0)]
+        faces=[(profile_edge(shell,self.group,'beam',a,b,-2,4,.25,'#343758'),'up')
+               for a,b in zip(profile,profile[1:])]
+        liner=shell.box(self.group,'liner',(0,0,2),(1,1,.2),'#111111')
+        hidden=shell.group('hidden')
+        shell.box(hidden,'plug',(0,0,-2),(1,1,.2),'#111111')
+        model=shell.finish()
+        model['groups'][-1]['visibility']=False
+        def probe():
+            return geo.profile_report(geo.static_corners(model),faces,profile,-2,4)
+        report=probe()
+        for edge in report['edges']:self.assertLess(edge['corner_error'],1e-5)
+        for join in report['joins']:
+            self.assertLess(max(join['front_gap'],join['back_gap']),1e-5)
+        corners=geo.static_corners(model)
+        self.assertEqual(geo.front_hits(corners,0,0),[(1.9,liner)])
+        self.assertFalse(geo.front_hits(corners,1,0))
+        self.assertEqual(geo.front_hits(corners,2.5,.4)[0][1],faces[-1][0])
+        model['groups'][-1]['visibility']=True
+        self.assertLess(geo.front_hits(geo.static_corners(model),0,0)[0][0],-2)
+        # Same slope, but only one end plane has slipped.
+        model['elements'][0]['from'][2]+=.15
+        gap=probe()['joins'][0]
+        self.assertAlmostEqual(gap['front_gap'],.15,places=5)
+        self.assertLess(gap['back_gap'],1e-5)
+        model['groups'][0]['rotation']=[0,0,5]
+        self.assertGreater(probe()['edges'][1]['corner_error'],.1)
+        with self.assertRaises(ValueError):
+            profile_edge(shell,self.group,'bad',(0,0),(0,0),-1,1,.2,'#222222')
+
+    def test_supported_center_does_not_hide_overhang(self):
+        m=self.m
+        m.box(self.group,'foot',(0,0,0),(2,1,2),'#222222')
+        base=m.box(m.group('lid',parent=self.group),'plate',(0,1,0),(4,1,2),'#555555')
+        body=m.finish()
+        report=geo.support_report(body,base,['case'],5)
+        self.assertEqual((report['unseated'],report['missing']),(10,10))
+        with self.assertRaises(ValueError):geo.support_report(body,base,['lid'])
+        m.box(self.group,'shelf',(0,-.5,0),(4,1,2),'#333333')
+        report=geo.support_report(m.finish(),base,['case'],5)
+        self.assertEqual((report['missing'],report['unseated'],report['max_gap']),(0,10,.5))
+        m.box(self.group,'skin',(0,.25,0),(4,.5,2),'#666666')
+        self.assertEqual(geo.support_report(m.finish(),base,['case'],5)['unseated'],0)
+
+    def test_matched_opening_area(self):
+        original=dict(start=20,end=40,center=5,height=10,area=8)
+        for area,expected in ((6,-25),(9,None),(12,50)):
+            changes=[]
+            self.assertEqual(geo.unmatched([original],[dict(original,area=area)],changes),([],[]))
+            self.assertEqual([c['area_change_pct'] for c in changes],[] if expected is None else [expected])
+
+    def test_whole_slot_ends_and_mirrored_pairs(self):
+        from craft import slot_runs,paint
+        self.assertEqual(list(slot_runs(3,16)),[])
+        self.assertEqual(list(slot_runs(18,2)),[])
+        for width in range(7,28):
+            height=13
+            runs=list(slot_runs(width,height))
+            self.assertEqual(list(slot_runs(width,height,mirror=True)),[(width-2-x,y) for x,y in runs])
+            tile=paint('#888888','slot','east',width,height)
+            for x,y in runs:
+                self.assertTrue(2<=x<width-3)
+                self.assertEqual(tile.getpixel((x+1,y+1))[0],110)
+                self.assertEqual(tile.getpixel((x+2,y+1))[0],148)
+            self.assertEqual(len({sum(y==j for _,y in runs) for j in range(2,height-2)}),1)
+
     def test_compact_primitives(self):
         from shapes import octagon,rail_tooth,simplify_profile
         from complexity import breakdown

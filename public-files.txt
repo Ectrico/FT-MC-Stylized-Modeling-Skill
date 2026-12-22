@@ -5,6 +5,11 @@
 AGENTS.md
 CHANGELOG.md
 README.md
+gallery/comparison.png
+gallery/finishes.png
+gallery/motion.png
+gallery/vehicles.png
+gallery/workshop.png
 install.py
 public-files.txt
 skills/ft-mc-modeling/SKILL.md

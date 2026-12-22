@@ -33,3 +33,11 @@
 *.local.*
 /dist/
 /output/
+# Only reviewed README renders. Keep all other images ignored.
+!/gallery/
+/gallery/*
+!/gallery/comparison.png
+!/gallery/finishes.png
+!/gallery/motion.png
+!/gallery/vehicles.png
+!/gallery/workshop.png

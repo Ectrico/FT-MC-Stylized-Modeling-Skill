@@ -1,6 +1,7 @@
 """Run with python -m unittest discover -s tests -v (no game, private assets or network)."""
 import copy
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -197,6 +198,24 @@ class Cases(unittest.TestCase):
                        check=True,capture_output=True)
         self.assertEqual(install.inventory(home/'skills'/install.PUBLIC),
                          install.inventory(source/'skills'/install.PUBLIC))
+    def test_gallery(self):
+        paths=(ROOT/'public-files.txt').read_text(encoding='utf8')
+        readme=(ROOT/'README.md').read_text(encoding='utf8')
+        images={p for p in release.allowed(paths) if p.startswith('gallery/')}
+        self.assertTrue(images)
+        self.assertEqual(images,set(re.findall(r'!\[[^\]]*\]\((gallery/[^)]+)\)',readme)))
+        for path in images:
+            with self.subTest(path=path):
+                data=(ROOT/path).read_bytes()
+                with Image.open(ROOT/path) as image:
+                    self.assertEqual(image.format,'PNG')
+                    self.assertFalse(image.info)
+                    image.verify()
+                with patch.object(release,'blob',return_value=data+b'extra'):
+                    with self.assertRaises(ValueError):release.verify(path,'tampered')
+                with self.assertRaises(ValueError):release.screen('other.md',data)
+        for path in ('gallery/extra.png','gallery/raw.bbmodel','gallery/notes.md'):
+            with self.assertRaises(ValueError):release.allowed(paths+path+'\n')
     def test_guard(self):
         paths=(ROOT/'public-files.txt').read_text(encoding='utf8')
         self.assertIn('install.py',release.allowed(paths))

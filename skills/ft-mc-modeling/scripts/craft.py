@@ -12,6 +12,22 @@ ZERO=(0,0,0)
 def uid():
     return str(uuid4())
 
+def slot_runs(width,height,pitch=5,step=3,margin=2,mirror=False):
+    """Whole slanted shadow/highlight pairs only. No clipped first or last groove."""
+    if pitch<3 or step<1 or margin<0:
+        raise ValueError('斜纹间距、斜率或边距无效')
+    rows=height-2*margin
+    if rows<=0:return
+    span=(rows-1)//step+2
+    count=1+(width-2*margin-span)//pitch
+    if count<=0:return
+    start=(width-span-(count-1)*pitch)//2
+    for i in range(count):
+        for j in range(rows):
+            x=start+i*pitch+j//step
+            yield (width-2-x if mirror else x),margin+j
+
+
 def paint(color, pattern, face, width, height):
     """Use a single-pixel gutter. Detailing is in texels, independent from world size."""
     rgb=ImageColor.getrgb(color)
@@ -28,8 +44,6 @@ def paint(color, pattern, face, width, height):
                 if width>=5 and x in (0,width-1): tone-=9
                 if pattern=='rib' and 0<y<height-1:
                     tone+=(-20,9,0,0)[y%4]
-                if pattern=='slot' and width>4 and 1<y<height-2 and 1<x<width-2:
-                    tone+=(-31,-29,16,0,0)[(x-y//3)%5]
                 if pattern=='crosshatch' and 1<x<width-2 and 1<y<height-2:
                     # A recessed border, a staggered high point and two cut directions.
                     u,v=(x+y)%6,(x-y)%6
@@ -41,6 +55,10 @@ def paint(color, pattern, face, width, height):
                     if x in (2,width-3) and y in (2,height-3): tone-=52
                     if y==height-3 and 4<=x<width-4: tone-=14
             tile.putpixel((i+1,j+1),tuple(max(0,min(255,c+tone)) for c in rgb)+(255,))
+    if pattern=='slot':
+        for x,y in slot_runs(width,height,mirror=face=='west'):
+            for i,delta in enumerate((-26,12)):
+                tile.putpixel((x+1+i,y+1),tuple(max(0,min(255,c+shade+delta)) for c in rgb)+(255,))
     return tile
 
 class Model:

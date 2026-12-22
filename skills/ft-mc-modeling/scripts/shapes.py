@@ -1,6 +1,24 @@
 """Construction helpers in Blockbench coordinates (X across, Y up, Z along)."""
 from math import asin, atan2, ceil, cos, degrees, hypot, pi, sin, tan
 
+def profile_edge(m,group,name,start,end,z0,z1,thickness,color,pattern='flat',face_styles=None):
+    """Extrude one clockwise XY boundary segment along Z. The up face is the outside.
+
+    Both outer corners are on the input segment. Thickness goes to its right.
+    Feed shared endpoints to adjacent convex edges. Check the inner envelope
+    separately near concave joints and cut-outs.
+    """
+    x,y=start
+    u,v=end
+    span=hypot(u-x,v-y)
+    if not (span>1e-6 and z1>z0 and thickness>0):
+        raise ValueError('检查轮廓端点、纵向范围及厚度')
+    half=thickness/(2*span)
+    center=((x+u)/2+(v-y)*half,(y+v)/2-(u-x)*half,(z0+z1)/2)
+    return m.box(group,name,center,(span,thickness,z1-z0),color,pattern,
+                 (0,0,degrees(atan2(v-y,u-x))),face_styles=face_styles)
+
+
 def strip(m, group, name, points, plane, offset, depth, thickness, color, pattern='flat'):
     """Join a measured polyline, including an open arch or a closed ring.
 

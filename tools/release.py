@@ -1,6 +1,7 @@
 """Check the Git index, reachable commits, and build a source archive from HEAD only."""
 import argparse
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 import re
 import subprocess
@@ -10,6 +11,14 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 LIST='public-files.txt'
 PROJECT='FT-MC-Stylized-Modeling-Skill'
+# Pin each reviewed README render to its path. Keep old digests for history checks.
+GALLERY={
+    'gallery/comparison.png':{'89d081414319a5360db8bcf936a29cdc75566657f3aac7de6956e76c05e84d45'},
+    'gallery/finishes.png':{'b7ef0f274f8291c9becd87397667cb7e9918e6d4d1271ffac052a93c1afabaa5'},
+    'gallery/motion.png':{'d590e31b44c0e9cce5db00ba417d2801de860fb5e574893e057f8ff1b399e89f'},
+    'gallery/vehicles.png':{'2ece0c00a89d66075f92c8b3d009c34280578fcfb1d14eba68d47c6281510841'},
+    'gallery/workshop.png':{'8e740370f0b3aa56f2ad61931334d625674d622af5f1fbe4a6f7408cfcd09fe5'},
+}
 # Only the pre-rename history is allowed to use the previous Skill directory.
 LEGACY_TIP='9d365caa801ba6b8eb5d9f3e13a98a62f2eaf4a3'
 RULES=[
@@ -38,6 +47,7 @@ def allowed(text,*,legacy=False):
     prefix='skills/minecraft-weapon/' if legacy else 'skills/ft-mc-modeling/'
     paths=text.splitlines()
     for path in paths:
+        if path in GALLERY:continue
         if not re.fullmatch(r'(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+|安装\.cmd',path):
             raise ValueError('清单路径不规范')
         if path.split('/')[0] not in ('.githooks','skills','tools','tests') and '/' in path:
@@ -73,7 +83,12 @@ def blob(oid):
 
 @lru_cache(maxsize=4096)
 def verify(path,oid):
-    screen(path,blob(oid))
+    data=blob(oid)
+    if path in GALLERY:
+        if sha256(data).hexdigest() not in GALLERY[path]:
+            raise ValueError('展示图与审核内容不符 '+path)
+    else:
+        screen(path,data)
 
 def audit(rev=None,*,legacy=False):
     items=entries(rev)

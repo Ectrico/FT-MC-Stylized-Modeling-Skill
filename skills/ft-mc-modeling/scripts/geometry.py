@@ -92,6 +92,94 @@ def static_scene(d,groups=()):
         scene.cubes=[c for c in scene.cubes if c[0] in nodes]
     return scene
 
+def static_corners(d,groups=(),*,direct=False):
+    """World corners by element UUID. Keep identity across hidden parents and repeated names."""
+    scene=static_scene(d,groups)
+    if direct and groups:
+        allowed={u for u,g in scene.groups.items() if g['name'] in groups}
+        scene.cubes=[c for c in scene.cubes if c[0] in allowed]
+    # static_scene gives every element its own empty face map, retained by Scene.vertices.
+    keys={id(e['faces']):key for key,e in scene.elements.items()}
+    return {keys[id(faces)]:points for points,faces in scene.vertices(0)}
+
+
+def profile_report(corners,faces,profile,z0,z1):
+    """Check adjacent visible quads against specified XY edges at BOTH world Z planes."""
+    from itertools import permutations
+    from math import dist
+    if not faces or len(profile)!=len(faces)+1 or not z0<z1:
+        raise ValueError('每段需指定一个外表面和两个端点，按前后顺序提供端面位置')
+    edges=[]
+    joins=[]
+    previous=None
+    for (key,face),a,b in zip(faces,profile,profile[1:]):
+        if key not in corners or face not in FACES or a==b:
+            raise ValueError('检查可见块、面名和轮廓点')
+        expected=[(*p,z) for z in (z0,z1) for p in (a,b)]
+        actual=[corners[key][i] for i in FACES[face]]
+        def error(order):
+            return max(dist(x,y) for x,y in zip(order,expected))
+        # Winding and local edge orientation can differ between adjacent cubes.
+        order=min(permutations(actual),key=error)
+        edges.append(dict(uuid=key,face=face,corner_error=error(order),
+                          front_error=max(abs(p[2]-z0) for p in order[:2]),
+                          back_error=max(abs(p[2]-z1) for p in order[2:])))
+        if previous:
+            joins.append(dict(point=a,front_gap=dist(previous[1],order[0]),
+                              back_gap=dist(previous[3],order[2])))
+        previous=order
+    return dict(edges=edges,joins=joins)
+
+
+def front_hits(corners,x,y):
+    """First Z per intersected solid cube, looking along +Z. Ignores UV transparency."""
+    hits=[]
+    for key,points in corners.items():
+        depths=[]
+        for i,j,_,k in FACES.values():
+            a,b,c=(points[v] for v in (i,j,k))
+            ux,uy,uz=(q-p for p,q in zip(a,b))
+            vx,vy,vz=(q-p for p,q in zip(a,c))
+            det=ux*vy-uy*vx
+            if abs(det)<1e-14:continue
+            s=((x-a[0])*vy-(y-a[1])*vx)/det
+            t=(ux*(y-a[1])-uy*(x-a[0]))/det
+            if -1e-9<=s<=1+1e-9 and -1e-9<=t<=1+1e-9:
+                depths.append(a[2]+s*uz+t*vz)
+        if depths:hits.append((min(depths),key))
+    return sorted(hits)
+
+
+def support_report(d,base,groups,steps=9,tolerance=1e-5):
+    """Sample a horizontal bottom face against the upper envelope of its support groups."""
+    if not groups or type(steps)!=int or not 2<=steps<=65 or tolerance<0:
+        raise ValueError('指定下方承托组、每边 2 至 65 个采样点及非负容差')
+    seat=static_corners(d,groups,direct=True)
+    corners=static_corners(d).get(base)
+    if base in seat or not seat or corners is None:
+        raise ValueError('待测底座必须可见，且独立于承托组')
+    a,b,_,c=(corners[i] for i in FACES['down'])
+    if any(abs(corners[i][1]-a[1])>tolerance for i in FACES['down']) or corners[3][1]<=a[1]:
+        raise ValueError('先将底面转至水平且朝下')
+    below={k:[(x,z,-y) for x,y,z in pts] for k,pts in seat.items()}
+    offsets=[.001+.998*i/(steps-1) for i in range(steps)]
+    missing=separated=0
+    gap=penetration=0
+    for u in offsets:
+        for v in offsets:
+            x,z=(a[i]+u*(b[i]-a[i])+v*(c[i]-a[i]) for i in (0,2))
+            hits=front_hits(below,x,z)
+            if not hits:
+                missing+=1
+                continue
+            delta=a[1]+hits[0][0]
+            separated+=int(delta>tolerance)
+            gap=max(gap,delta)
+            penetration=max(penetration,-delta)
+    return dict(samples=steps**2,unseated=missing+separated,missing=missing,
+                max_gap=gap,max_penetration=penetration)
+
+
 def bb_faces(d,groups=()):
     for points,_ in static_scene(d,groups).vertices(0):
         for a,b,c,e in FACES.values():
@@ -248,7 +336,7 @@ def holes(im,scale):
                     center=round(((b+t)-h)/(2*scale),3)))
     return sorted(regions,key=lambda r:r['start'])
 
-def unmatched(old,new):
+def unmatched(old,new,changed=None):
     # Match by longitudinal overlap and vertical proximity. A possible match is not proof.
     remaining=list(new)
     lost=[]
@@ -258,7 +346,13 @@ def unmatched(old,new):
             if overlap<0 or abs(a['center']-b['center'])>max(a['height'],b['height'])/2+.5:return 0
             return overlap/max(a['end']-a['start'],b['end']-b['start'],.01)
         best=max(remaining,key=score,default=None)
-        if best and score(best)>.25:remaining.remove(best)
+        if best and score(best)>.25:
+            remaining.remove(best)
+            if changed is not None and a['area']>=.5:
+                delta=100*(best['area']/a['area']-1)
+                if abs(delta)>=25:
+                    changed.append(dict(start=a['start'],end=a['end'],area_change_pct=round(delta,2),
+                                        reference_area=a['area'],model_area=best['area']))
         else:lost.append(a)
     return lost,remaining
 
@@ -313,7 +407,8 @@ def measure(ref,model,axis):
     if ref and model:
         union=ImageChops.lighter(l,r).histogram()[255]
         item['overlap']=round(ImageChops.darker(l,r).histogram()[255]/max(1,union),4)
-        lost,added=unmatched(old,new)
+        item['changed_openings']=[]
+        lost,added=unmatched(old,new,item['changed_openings'])
         item.update(missing_openings=lost,extra_openings=added,open_notches=open_notches(l,r,k))
     return item,(l,r)
 
@@ -359,6 +454,8 @@ def review(ref,model,rows,views,paint):
             for hole in v.get(key,[]):
                 if hole['area']>=(.08 if key=='missing_openings' else .5):
                     notes.append(f"{axis}{word}，位置 {hole['start']:g}–{hole['end']:g}%")
+        for hole in v.get('changed_openings',[]):
+            notes.append(f"{axis} {hole['start']:g}–{hole['end']:g}% 处匹配开口的投影面积变化 {hole['area_change_pct']:+.1f}%，复查间隙连通、壁厚及转角")
         for gap in v.get('open_notches',[]):
             notes.append(f"{axis}外缘窄缺口 {gap['start']:g}–{gap['end']:g}%，核对接缝或设计留空")
         small=[a for a in v.get('extra_openings',v['model_openings']) if a['area']<.5]
