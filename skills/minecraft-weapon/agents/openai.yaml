@@ -1,5 +1,5 @@
 interface:
   display_name: "Minecraft 道具工坊"
-  short_description: "参考自有素材制作方块枪械、贴图与第一人称动画，输出可编辑工程与预览"
+  short_description: "按对话引导收集原型和风格样本，确认后制作方块模型、贴图和动画"
+  default_prompt: "用 $minecraft-weapon 引导我准备素材，核对清单后问我是否开始制作。"
   brand_color: "#087E80"
-  default_prompt: "用 $minecraft-weapon 检查我提供的参考，制作一版可编辑的 Blockbench 手持道具并给出四视图。"

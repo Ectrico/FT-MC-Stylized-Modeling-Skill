@@ -190,6 +190,9 @@ def main(argv=None):
     parser.add_argument('-w','--workspace',type=Path,default=Path.cwd())
     sub=parser.add_subparsers(dest='task',required=True)
     sub.add_parser('doctor',help='诊断环境')
+    s=sub.add_parser('intake',help='准备阶段只读清点，可传多个文件或目录')
+    for flag,help_text in [('target','原型'),('style','风格样本'),('motion','动作参考')]:
+        s.add_argument('--'+flag,nargs='+',action='extend',default=[],type=Path,help=help_text)
     sub.add_parser('init',help='初始化工作区').add_argument('--ref',action='append',default=[])
     sub.add_parser('scan',help='只读索引素材库')
     sub.add_parser('inspect',help='检查单个素材').add_argument('file',type=Path)
@@ -224,6 +227,9 @@ def main(argv=None):
     a=parser.parse_args(argv)
     root=a.workspace.expanduser().resolve()
     if a.task=='doctor':return doctor()
+    if a.task=='intake':
+        from inspect_asset import intake
+        return intake(a.target,a.style,a.motion)
     if a.task=='init':return start(root,a.ref)
     if a.task=='inspect':return inspect(a.file)
     if a.task=='study':

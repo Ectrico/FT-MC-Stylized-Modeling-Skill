@@ -2,15 +2,31 @@
 
 用 Codex 和 Blockbench 制作可编辑的 Minecraft 游戏枪械与手持道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。
 
-**第一次使用可以直接说**
+**第一次使用，只需在对话里发这一行**
 
-> $minecraft-weapon 帮我在当前目录建工坊，运行原创扫描器示例，把工程、四视图和动画预览给我看。先不要验收。
+> $minecraft-weapon
+
+AI 会先问想做什么，再根据任务邀请你拖入文件、粘贴一个或多个目录，或用文字描述。已经给过的内容会直接沿用。你可以在最后的清单里确认素材分工、交付内容和保存位置，然后选「开始制作」「调整清单」或「暂时不做」。确认前只读核对，出稿后另行验收。
+
+**多个目录怎么给**
+
+可以一次粘贴多条路径，每行一条。例如，这些资料都用于同一个目标。
+
+```text
+原型网格    ./参考/目标 A/高精度
+补充照片    ./照片/左右视图
+贴图参考    ./材质/金属
+风格样本    ./我的旧作品/第一批
+风格样本    ./我的旧作品/第二批
+```
+
+无需提前整理文件夹或手动标注用途。若目录中有多个模型，AI 会列出候选，让你说明是同一件道具的不同版本或部件、只选其中一件，还是分别制作多件。多个风格目录可以合用。每个制作目标会有独立的输出位置。
 
 ## 安装和更新
 
 1. 解压发行包或克隆仓库，打开包含 `install.py` 的目录。需要 Python 3.10 或更新版本。用 `python skills/minecraft-weapon/scripts/workshop.py doctor` 查看环境。若缺渲染依赖，在同一 Python 环境运行 `python -m pip install "Pillow>=10.1"`。视频功能另需 ffmpeg 和 ffprobe。
 2. Windows 双击 `安装.cmd`，其他系统运行 `python install.py`。安装器只复制本地文件，不联网。默认目标为 `$CODEX_HOME/skills/minecraft-weapon`，未设置时为 `~/.codex/skills/minecraft-weapon`。
-3. 重启 Codex，在模型项目里发上面的提示词。用 Blockbench 5 打开生成的 `.bbmodel` 检查工程。预览及检查工具可独立运行。
+3. 重启 Codex，在模型项目里发 `$minecraft-weapon`。用 Blockbench 5 打开生成的 `.bbmodel` 检查工程。预览及检查工具可独立运行。
 4. 更新时重新运行安装器。已安装内容相同时不重复复制，有手改则停下。`python install.py --remove` 将受管理的安装移至 Codex 主目录的 `workshop-backups`。更新时也会备份旧版，项目与素材独立保留。
 
 ## 做自己的模型
@@ -51,7 +67,7 @@
 
 ## 无需 Codex 的本地体验
 
-在仓库根目录用 PowerShell 运行。下面使用新的演示工作区，已有工作区跳过初始化。
+在仓库根目录用 PowerShell 运行。直接运行命令行会立即执行指定操作，交互确认由 Codex 对话负责。下面使用新的演示工作区，已有工作区跳过初始化。
 
 ```powershell
 $cli = "skills/minecraft-weapon/scripts/workshop.py"

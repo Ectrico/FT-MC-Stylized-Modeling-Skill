@@ -47,6 +47,51 @@ class Cases(unittest.TestCase):
         self.assertFalse((self.root/w.PROJECTS/'重复输入').exists())
         self.assertEqual(len(summarize([self.src])['samples']),1)
         self.assertEqual(digest(self.src),self.orig)
+    def test_intake_without_workspace(self):
+        unused=self.root.parent/'未创建'
+        result=w.main(['-w',str(unused),'intake','--target',str(self.src)])
+        self.assertEqual(result['stage'],'review')
+        self.assertEqual(result['issues'],[])
+        self.assertEqual(result['target_models'],[{'id':'M1','path':str(self.src.resolve())}])
+        self.assertEqual(digest(self.src),self.orig)
+        self.assertFalse(unused.exists())
+        self.assertFalse((self.root/'index.json').exists())
+        self.assertEqual(w.status(self.root,None)['projects'],[])
+    def test_intake_multiple_sources(self):
+        dirs=[self.root/x for x in ('左侧 参考','右侧 参考','样本二')]
+        for folder in dirs:folder.mkdir()
+        for folder in dirs[:2]:(folder/'mesh.OBJ').write_bytes(b'v 1 1 1')
+        (dirs[2]/'side.geo.json').write_bytes(b'{}')
+        video=dirs[2]/'clip.mp4'
+        video.write_bytes(b'')
+        result=w.main(['intake','--target',str(dirs[0]),str(dirs[1]),
+                       '--target',str(dirs[0]/'mesh.OBJ'),
+                       '--style',str(self.external),'--style',str(dirs[2]/'side.geo.json'),
+                       '--motion',str(video)])
+        self.assertEqual(result['counts'],dict(target=2,style=2,motion=1))
+        self.assertEqual(result['sources'][2]['overlap'],1)
+        self.assertEqual([x['id'] for x in result['target_models']],['M1','M2'])
+        self.assertEqual([Path(x['path']).parent for x in result['target_models']],dirs[:2])
+        self.assertEqual(result['stage'],'review')
+    def test_intake_nested_and_partial(self):
+        child=self.external/'nested'
+        child.mkdir()
+        (child/'other.glb').write_bytes(b'')
+        res=w.main(['intake','--target',str(self.external),str(child),str(self.root/'missing'),
+                    '--style',str(self.src),str(self.root/w.LIBRARY)])
+        self.assertEqual(res['counts'],dict(target=2,style=1))
+        self.assertEqual(len(res['target_models']),2)
+        self.assertEqual(res['sources'][1]['overlap'],1)
+        self.assertEqual(len(res['issues']),2)
+        self.assertEqual(res['stage'],'review')
+    def test_intake_photos_only(self):
+        image=self.external/'side.png'
+        Image.new('RGB',(4,4)).save(image)
+        result=w.main(['intake','--target',str(image)])
+        self.assertEqual(result['sources'][0]['counts'],dict(image=1))
+        self.assertEqual(result['target_models'],[])
+        self.assertEqual(result['issues'],[])
+        self.assertEqual(result['stage'],'review')
     def test_traversal(self):
         for name in ('','..','../X','a/b','a\\b','AUX','NUL','con','a.','.. ','*','a:b'):
             with self.assertRaises(ValueError):w.create(self.root,name)

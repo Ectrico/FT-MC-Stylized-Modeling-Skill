@@ -224,12 +224,12 @@ def inspect(path):
 def linked(p):
     return p.is_symlink() or bool(getattr(p.lstat(),'st_file_attributes',0)&1024)
 
-def scan(roots):
+def scan(roots, onerror=None):
     result=[]
     for folder in roots:
         if not folder.is_dir():
             raise ValueError('目录已失效 '+str(folder))
-        for here, dirs, files in os.walk(folder):
+        for here, dirs, files in os.walk(folder, onerror=onerror):
             dirs[:] = sorted(x for x in dirs if not x.startswith('.') and x!='node_modules'
                              and not linked(Path(here)/x))
             for filename in sorted(files):
@@ -239,3 +239,61 @@ def scan(roots):
                 result.append(dict(root=str(folder),file=path.relative_to(folder).as_posix(),
                                    bytes=path.stat().st_size,mtime=path.stat().st_mtime_ns))
     return result
+
+# Discovery lists paths only. A folder can contain partial views, LODs or several models.
+MODEL_TYPES=('.bbmodel','.geo.json','.obj','.fbx','.glb')
+IMAGE_TYPES=('.jpg','.jpeg','.png','.webp')
+VIDEO_TYPES=('.mp4','.mkv','.mov')
+
+def intake(targets=(), styles=(), motions=()):
+    """Read-only selection, independent of any workspace or persistent library."""
+    sources=[]
+    counts=collections.Counter()
+    candidates=[]
+    seen=set()
+    issues=[]
+    for role,paths in [('target',targets),('style',styles),('motion',motions)]:
+        for raw in paths:
+            original=Path(raw).expanduser().absolute()
+            row=dict(role=role,path=str(original),counts={},overlap=0)
+            sources.append(row)
+            def error(exc):
+                issues.append(dict(path=exc.filename or str(original),reason=str(exc)))
+            try:
+                if not original.exists():
+                    raise ValueError('路径不存在')
+                if any(linked(x) for x in (original,*original.parents)):
+                    raise ValueError('请提供实际文件或目录路径，跳过链接')
+                path=original.resolve(strict=True)
+                if path.is_dir():
+                    if path.parent==path:
+                        raise ValueError('请提供具体素材目录')
+                    entries=[path/e['file'] for e in scan([path],onerror=error)]
+                elif path.is_file() and path.name.lower().endswith(TYPES):
+                    entries=[path]
+                else:
+                    raise ValueError('暂不支持此文件类型')
+                if not entries:
+                    raise ValueError('未找到支持的素材')
+            except (OSError, ValueError) as exc:
+                issues.append(dict(path=str(original),reason=str(exc)))
+                continue
+            kinds=collections.Counter()
+            for item in entries:
+                if (role,item) in seen:
+                    row['overlap']+=1
+                    continue
+                seen.add((role,item))
+                name=item.name.lower()
+                kind=('model' if name.endswith(MODEL_TYPES) else
+                      'image' if name.endswith(IMAGE_TYPES) else
+                      'video' if name.endswith(VIDEO_TYPES) else 'animation')
+                kinds[kind]+=1
+                counts[role]+=1
+                if role=='target' and kind=='model':
+                    candidates.append(dict(id='M'+str(len(candidates)+1),path=str(item)))
+            row['counts']=dict(kinds)
+    if not sources:
+        raise ValueError('请指定原型、风格样本或动作参考路径')
+    return dict(sources=sources,counts=dict(counts),target_models=candidates,
+                issues=issues,stage='review')
