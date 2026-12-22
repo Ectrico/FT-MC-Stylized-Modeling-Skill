@@ -6,6 +6,7 @@ from statistics import median
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+from complexity import breakdown
 from inspect_asset import check, load, texture, hierarchy
 
 def face_palette(im,logical,uv,local):
@@ -56,9 +57,11 @@ def example(path,selection=()):
         group=parents[e['uuid']]
         if selection and group not in selected:continue
         label=selected.get(group,groups[group]['name'] if group else '(root)')
-        local=per_group.setdefault(label,dict(cubes=0,tilt_axes=Counter(),angles=Counter(),thickness=[],
+        local=per_group.setdefault(label,dict(cubes=0,bevel_45=0,tilt_axes=Counter(),angles=Counter(),thickness=[],
                                               swatches=Counter(),contrast=[],density=[]))
         local['cubes']+=1
+        if any(abs(a%90-45)<.1 for a in e.get('rotation',())):
+            local['bevel_45']+=1
         for axis,angle in zip('xyz',e.get('rotation',())):
             if abs(angle)%90>.001:
                 local['tilt_axes'][axis]+=1
@@ -90,7 +93,8 @@ def example(path,selection=()):
         local['median_thickness']=round(median(local.pop('thickness')),4)
     if not selection and len(per_group)>8:
         per_group=dict(sorted(per_group.items(),key=lambda p:-p[1]['cubes'])[:8])
-    return dict(file=path.name,selection=list(selection),local_groups=per_group,cubes=info['cubes'],groups=len(info['groups']),
+    return dict(file=path.name,selection=list(selection),local_groups=per_group,
+                major_parts=breakdown(d)['parts'][:8],cubes=info['cubes'],groups=len(info['groups']),
                 tilted_ratio=round(info['tilted']/max(1,info['cubes']),3),
                 atlas=info['resolution'],median_pixels_per_unit=round(median(sizes),2) if sizes else None,
                 atlas_swatches=[c for c,_ in palette.most_common(8)],

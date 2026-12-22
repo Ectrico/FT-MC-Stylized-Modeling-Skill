@@ -45,6 +45,20 @@ python $cli frames "./参考.mp4" "./抽帧一" 0.2 0.45 0.78
 
 `init` 只运行一次。`--ref` 可省略或重复，按调用时目录解析并保存绝对路径。以后编辑 `workspace.json` 的 `references` 数组添加外部库，配置内的相对路径按工作区根解析。默认 `素材库` 可放子文件夹。`scan` 只更新本地 `index.json`，跳过隐藏目录、子目录联接和符号链接。`study` 仅读选定的 bbmodel，异常样本会有 notes 或 skipped。`frames` 只接受本地 MP4、MOV、MKV 和新目录，每次最多 48 个时间点。大文件可保留在原处。同一目标引用不同目录中的同名文件时，在制作记录里按原路径区分，避免把同名文件平铺复制进输入目录。
 
+## 块数预算
+
+按用户要求给项目设定目标与硬上限。可在 `new` 时带上 `--target-cubes` 和 `--max-cubes`，也可以在已有项目用 `budget` 设置。下面是独立示例，数值不作为全局默认。
+
+```powershell
+python $cli -w $w budget "道具 01" --target-cubes 500 --max-cubes 800
+python $cli -w $w budget "道具 01"
+python $cli -w $w audit "./草稿一.bbmodel" --project "道具 01" --ref "./目标.obj" --out "./用量复查"
+```
+
+- 数值保存到 `project.json`。`budget` 省略两个选项时只读，只设其中一个会保留另一个。`status` 显示当前预算。没有约定就保持未设，结合风格样本做内部估算。修改用户确认的上限需用户同意。
+- `audit --project` 可查看超限草稿。`publish` 自动按项目配置校验，超出目标会提示，超过硬上限则不生成版本。所有方块均计数，包括隐藏和未导出的方块，摄像机不计。局部对照的 `--candidate-group` 不缩小计数范围。旧项目未设预算也可照常使用。
+- `geometry.json` 中的 `complexity.parts` 按部件统计互不重复的用量，高占比的外层容器会展开。`study` 也返回前八项 `major_parts`。`bevel_45` 统计分组内任一局部轴约为 45°（模 90°）的方块数。检查报告提示同截面密集旋转、方向过多或导轨未见斜面。提示基于局部转角、尺寸和组名，可能漏掉父组旋转或非标准命名，也可能把合理的细节列出。需要实际看图判定。
+
 ## 确认后的造型复查
 
 ```powershell

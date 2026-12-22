@@ -68,6 +68,75 @@ class Geometry(unittest.TestCase):
         self.m=Model('specimen',density=7)
         self.group=self.m.group('case')
 
+    def test_compact_primitives(self):
+        from shapes import octagon,rail_tooth,simplify_profile
+        from complexity import breakdown
+        from preview import Scene
+        body=self.m
+        self.assertEqual(len(octagon(body,self.group,'pipe',(0,0,0),2,9,'#225577')),4)
+        from math import cos,sin,pi
+        pts=[p for corners,_ in Scene(body.finish()).vertices(0) for p in corners]
+        for i in range(8):
+            a=i*pi/4
+            self.assertAlmostEqual(max(p[0]*cos(a)+p[1]*sin(a) for p in pts),1,places=4)
+        ring=Model('ring')
+        self.assertEqual(len(octagon(ring,ring.group('rim'),'end',(0,0,0),2,1,'#225577',.12)),8)
+        for i,(_,corners,_) in enumerate(Scene(ring.finish()).cubes):
+            a=i*pi/4
+            projections=[-p[0]*sin(a)+p[1]*cos(a) for p in corners]
+            self.assertAlmostEqual(min(projections),.88,places=4)
+            self.assertAlmostEqual(max(projections),1,places=4)
+        with self.assertRaises(ValueError):octagon(ring,'rim','end',(0,0,0),2,1,'#225577',1)
+        rail=ring.group('rail')
+        for i in range(3):
+            self.assertEqual(len(rail_tooth(ring,rail,str(i),(0,2,i),(2,.4,.6),'#225577')),3)
+        ring.save(self.file)
+        self.assertEqual(example(self.file,['rail'])['local_groups']['rail']['bevel_45'],6)
+        self.assertFalse(breakdown(load(self.file))['notes'])
+        curve=[(0,0),(1,.01),(2,0),(3,0),(4,2),(5,2)]
+        self.assertEqual(simplify_profile(curve,.1,[2]),[curve[i] for i in (0,2,3,4,5)])
+        with self.assertRaises(ValueError):simplify_profile(curve,.1,[6])
+
+    def test_budget_and_filtered_audit(self):
+        root=self.folder/'work'
+        w.start(root,[])
+        cli=['-w',str(root)]
+        with self.assertRaises(ValueError):
+            w.main(cli+['new','test','--target-cubes','5','--max-cubes','4'])
+        w.main(cli+['new','test','--target-cubes','2','--max-cubes','3'])
+        child=self.m.group('slot',parent=self.group)
+        for i in range(3):
+            self.m.box(child,str(i),(0,0,i),(1,1,1),'#345678')
+        self.m.box(self.m.group('other'),'hidden',(1,0,0),(1,1,4),'#345678')
+        self.m.data['elements'][-1]['visibility']=False
+        self.m.save(self.file)
+        audit=w.main(cli+['audit',str(self.file),'--project','test','--candidate-group','slot'])
+        info=audit['complexity']
+        self.assertEqual(sum(p['cubes'] for p in info['parts']),4)
+        self.assertTrue(info['over_maximum'])
+        publish=cli+['publish','test',str(self.file),'--note','draft']
+        with self.assertRaisesRegex(ValueError,'上限'):w.main(publish)
+        self.assertEqual(w.status(root,'test')['versions'],[])
+        with self.assertRaises(ValueError):w.main(cli+['budget','test','--max-cubes','0'])
+        self.assertEqual(w.status(root,'test')['budget']['maximum'],3)
+        w.main(cli+['budget','test','--max-cubes','4'])
+        self.assertEqual(w.main(cli+['budget','test']),dict(target=2,maximum=4))
+        result=w.main(publish)
+        self.assertTrue(any('高于目标' in note for note in result['notes']))
+        self.assertEqual(load(Path(result['model']).parent/'report.json')['review']['complexity']['cubes'],4)
+
+    def test_unset_limits_and_style_flags(self):
+        from complexity import breakdown
+        for i in range(16):
+            self.m.box(self.group,str(i),(0,1,0),(.2,.1,4),'#112233',rotation=(0,0,i*22.5))
+        rail=self.m.group('顶部导轨')
+        for i in range(5):self.m.box(rail,str(i),(0,2,i),(1,.1,.5),'#112233')
+        cost=breakdown(self.m.data)
+        self.assertIsNone(cost['maximum'])
+        self.assertFalse(cost['over_maximum'])
+        self.assertTrue(any('斜面' in n for n in cost['notes']))
+        self.assertTrue(any('八面' in n for n in cost['notes']))
+
     def test_package(self):
         archive(self.pack)
         self.assertEqual(inspect(self.pack)['models'][0]['bodygroups'],{'cap':[3,0]})

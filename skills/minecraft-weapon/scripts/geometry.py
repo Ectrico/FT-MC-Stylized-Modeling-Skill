@@ -5,6 +5,7 @@ import re
 import json
 from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFont, ImageChops
+from complexity import breakdown
 from inspect_asset import load, texture, digest
 from preview import Scene, FACES
 
@@ -374,7 +375,7 @@ def diagram(info,masks,cuts):
     return im
 
 def analyze(source=None,reference=None,parts=(),axes=None,stations=DEFAULT_CUTS,groups=(),
-            candidate_axes=None,candidate_groups=(),model=None,details=(),angle=(-29,19)):
+            candidate_axes=None,candidate_groups=(),model=None,details=(),angle=(-29,19),limits=None):
     if len(details)>6 or any(not 0<=lo<hi<=100 for lo,hi in details):
         raise ValueError('最多六个局部范围，起止位置在 0 到 100 之间且递增')
     if not all(map(isfinite,angle)):raise ValueError('观察角度有误')
@@ -405,6 +406,9 @@ def analyze(source=None,reference=None,parts=(),axes=None,stations=DEFAULT_CUTS,
     if source and paint is None:notes.append('无法读取候选贴图，未统计材质')
     info=dict(reference=left,model=right,units='percent of length, centered on bounds',
               sections=rows,views=views,material=paint,notes=notes,verdict='manual_review')
+    if source:
+        info['complexity']=breakdown(model,limits)
+        notes.extend(info['complexity']['notes'])
     images={'geometry.png':diagram(info,masks,cuts)}
     if details:
         from details import plate
@@ -423,4 +427,8 @@ def report(folder,**params):
         for name,im in images.items():im.save(dest/name)
         (dest/'geometry.json').write_text(json.dumps(info,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')
         dest.rename(folder)
-    return dict(review=str(folder.resolve()),notes=info['notes'],verdict=info['verdict'])
+    result=dict(review=str(folder.resolve()),notes=info['notes'],verdict=info['verdict'])
+    if 'complexity' in info:
+        cost=info['complexity']
+        result['complexity']={**cost,'parts':cost['parts'][:5]}
+    return result

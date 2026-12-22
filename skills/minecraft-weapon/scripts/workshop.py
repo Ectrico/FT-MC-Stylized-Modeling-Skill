@@ -11,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
+from complexity import budget
 from inspect_asset import check, digest, inspect, linked, load, scan, TYPES
 
 CONFIG = 'workspace.json'
@@ -77,7 +78,25 @@ def transfer(src,dst):
     with src.open('rb') as a,dst.open('xb') as b:
         shutil.copyfileobj(a,b)
 
-def create(root, name, brief='', inputs=()):
+def limits(root, name):
+    return budget(**load(project(root,name)/'project.json').get('budget',{}))
+
+def set_limits(root, name, target=None, maximum=None):
+    p=project(root,name)
+    data=load(p/'project.json')
+    current=limits(root,name)
+    if target is None and maximum is None:
+        return current
+    data['budget']=budget(target if target is not None else current['target'],
+                          maximum if maximum is not None else current['maximum'])
+    with TemporaryDirectory(dir=p) as t:
+        tmp=Path(t)/'project.json'
+        write(tmp,data)
+        tmp.replace(p/'project.json')
+    return data['budget']
+
+def create(root, name, brief='', inputs=(), target=None, maximum=None):
+    cap=budget(target,maximum)
     parent=child(root,PROJECTS)
     p=child(parent,name)
     if p.exists(): raise ValueError('项目已存在 '+str(p))
@@ -93,7 +112,7 @@ def create(root, name, brief='', inputs=()):
             dst=new/INPUT/src.name
             transfer(src,dst)
             files.append({'file':dst.name, 'sha256':digest(dst)})
-        write(new/'project.json',dict(name=name,brief=brief,inputs=files))
+        write(new/'project.json',dict(name=name,brief=brief,inputs=files,budget=cap))
         (new/'制作记录.md').write_text('# '+name+'\n\n'+brief+
                 '\n\n## 参考与授权\n\n## 比例、风格与活动件\n\n## 版本反馈与验收\n',encoding='utf8')
         new.rename(p)
@@ -109,7 +128,7 @@ def status(root,name):
         return {'workspace':str(root),'projects':sorted(x.name for x in parent.iterdir()
                     if x.is_dir() and not linked(x) and (x/'project.json').is_file())}
     p=project(root,name)
-    return {'project':str(p),'brief':load(p/'project.json')['brief'],
+    return {'project':str(p),'brief':load(p/'project.json')['brief'],'budget':limits(root,name),
             'inputs':sorted(x.name for x in child(p,INPUT).iterdir() if x.is_file()),
             'versions':versions(child(p,OUTPUT)),
             'accepted':versions(child(child(root,APPROVED),name))}
@@ -130,11 +149,15 @@ def publish(root,name,source,note,clip=None,**options):
         transfer(Path(source),model)
         d=load(model)
         summary=check(d,True)
+        cap=limits(root,name)
+        if cap['maximum'] and summary['cubes']>cap['maximum']:
+            raise ValueError(f"全工程 {summary['cubes']} 块，超过项目上限 {cap['maximum']}，未生成版本")
         sheet(d).save(pending/'preview.png')
         if clip: motion(d,clip,pending/'motion.gif')
-        info,images=analyze(source=model,model=d,**options)
+        info,images=analyze(source=model,model=d,limits=cap,**options)
         for filename_png,im in images.items():im.save(pending/filename_png)
         write(pending/'geometry.json',info)
+        summary['complexity']=info['complexity']
         summary['notes'].extend(info['notes'])
         hashes={x.name:digest(x) for x in pending.iterdir()}
         write(pending/'report.json',dict(project=name,version=number,note=note,clip=clip,
@@ -143,7 +166,7 @@ def publish(root,name,source,note,clip=None,**options):
         if dest.exists(): raise ValueError('版本已存在')
         pending.rename(dest)
     result={'model':str(dest/filename),'preview':str(dest/'preview.png'),'geometry':str(dest/'geometry.png'),
-            'version':number,'notes':summary['notes'],'accepted':False}
+            'version':number,'cubes':summary['cubes'],'budget':cap,'notes':summary['notes'],'accepted':False}
     if 'details' in info:result['details']=str(dest/'details.png')
     return result
 
@@ -215,6 +238,10 @@ def comparison(a):
     else:options.update(reference=a.ref,candidate_axes=a.candidate_axes,candidate_groups=a.candidate_group)
     return options
 
+def budget_options(parser):
+    parser.add_argument('--target-cubes',type=int,help='全工程目标块数，超过时提示')
+    parser.add_argument('--max-cubes',type=int,help='全工程硬上限，超过时阻止出稿')
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Blockbench 本地制作工坊')
     parser.add_argument('-w','--workspace',type=Path,default=Path.cwd())
@@ -228,6 +255,7 @@ def main(argv=None):
         s.add_argument('file',type=Path)
         s.add_argument('--out',type=Path,help='新目录，省略时只读并返回 JSON')
         comparison_options(s,task=='profile')
+        if task=='audit': s.add_argument('--project',help='按指定项目的方块预算复查')
     sub.add_parser('init',help='初始化工作区').add_argument('--ref',action='append',default=[])
     sub.add_parser('scan',help='只读索引素材库')
     sub.add_parser('inspect',help='检查单个素材').add_argument('file',type=Path)
@@ -244,6 +272,10 @@ def main(argv=None):
     s.add_argument('id')
     s.add_argument('--brief',default='')
     s.add_argument('--input',action='append',default=[])
+    budget_options(s)
+    s=sub.add_parser('budget',help='查看或调整项目的方块目标与上限')
+    s.add_argument('id')
+    budget_options(s)
     s=sub.add_parser('publish',help='生成本地候选版本')
     s.add_argument('id')
     s.add_argument('file',type=Path)
@@ -270,7 +302,8 @@ def main(argv=None):
     if a.task=='init':return start(root,a.ref)
     if a.task in ('profile','audit'):
         from geometry import report
-        return report(a.out,source=a.file if a.task=='audit' else None,**comparison(a))
+        cap=limits(root,a.project) if getattr(a,'project',None) else None
+        return report(a.out,source=a.file if a.task=='audit' else None,limits=cap,**comparison(a))
     if a.task=='inspect':return inspect(a.file)
     if a.task=='study':
         from study import summarize
@@ -291,7 +324,8 @@ def main(argv=None):
         return {'output':str(a.output.resolve())}
     config(root)
     if a.task=='scan':return index(root)
-    if a.task=='new':return create(root,a.id,a.brief,a.input)
+    if a.task=='new':return create(root,a.id,a.brief,a.input,a.target_cubes,a.max_cubes)
+    if a.task=='budget':return set_limits(root,a.id,a.target_cubes,a.max_cubes)
     if a.task=='status':return status(root,a.id)
     if a.task=='demo':return demo(root,a.id)
     if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip,**comparison(a))

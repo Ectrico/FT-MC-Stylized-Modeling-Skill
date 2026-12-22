@@ -109,3 +109,64 @@ def taper(m,group,name,z0,z1,width,top,bottom,radius,color,steps=3,x=0,pattern='
         place('core'+str(i),(x,(high+low)/2,z0+length*t),
               (width-r*.003,high-low,(length-2*inset)/n),(0,0,0))
     return ids
+
+
+def octagon(m, group, name, center, diameter, length, color, wall=None, pattern='flat'):
+    """Z axis, diameter across flats. Four crossed bars or eight wall strips."""
+    if min(diameter, length) <= 0 or (wall is not None and not 0 < wall < diameter/2):
+        raise ValueError('直径和长度须为正，壁厚须大于零且小于半径')
+    x, y, z = center
+    width = diameter*tan(pi/8)
+    ids = []
+    count = 4 if wall is None else 8
+    for i in range(count):
+        a = i*pi/4
+        radial = 0 if wall is None else (diameter-wall)/2
+        # Stagger coincident cap faces without moving the outermost extent.
+        span = length - min(length, diameter)*.0004*i
+        ids.append(m.box(group, f'{name}_{i}', (x-radial*sin(a), y+radial*cos(a), z),
+                         (width, wall or diameter, span), color, pattern, (0, 0, 45*i)))
+    return ids
+
+
+def rail_tooth(m, group, name, center, size, color, pattern='flat'):
+    """A broad flat with two 45-degree edge pieces. Leave gaps between teeth."""
+    x, y, z = center
+    width, height, length = size
+    if not width >= 2*height > 0 or length <= 0:
+        raise ValueError('齿宽至少为齿高两倍，长高须为正')
+    core = width-height
+    edge = height / (2**.5)
+    ids = [m.box(group, name+'_flat', center, (core, height, length), color, pattern)]
+    for sign, suffix in [(-1, '_left'), (1, '_right')]:
+        ids.append(m.box(group, name+suffix, (x+sign*core/2, y, z),
+                         (edge, edge, length*.999), color, pattern, (0, 0, 45)))
+    return ids
+
+
+def simplify_profile(points, tolerance, keep=()):
+    """Reduce an open 2D trace by chord error. Pin significant input indices."""
+    if len(points) < 2 or tolerance < 0 or points[0] == points[-1]:
+        raise ValueError('输入须为开放折线，容差不能为负')
+    pins = sorted({0, len(points)-1, *keep})
+    if any(type(i) is not int or not 0 <= i < len(points) for i in pins):
+        raise ValueError('保留点索引越界')
+    selected = set(pins)
+    pending = list(zip(pins, pins[1:]))
+    while pending:
+        start, end = pending.pop()
+        x, y = points[start]
+        u, v = points[end]
+        dx, dy = u-x, v-y
+        n = dx*dx+dy*dy
+        worst, split = tolerance, None
+        for i in range(start+1, end):
+            px, py = points[i][0]-x, points[i][1]-y
+            t = min(1, max(0, (px*dx+py*dy)/n)) if n else 0
+            gap = hypot(px-dx*t, py-dy*t)
+            if gap > worst:
+                worst, split = gap, i
+        if split is not None:
+            selected.add(split)
+            pending.extend([(start, split), (split, end)])
+    return [points[i] for i in sorted(selected)]
