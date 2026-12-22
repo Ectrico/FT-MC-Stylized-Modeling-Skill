@@ -1,6 +1,6 @@
 # Minecraft Weapon Skills
 
-用 Codex 和 Blockbench 制作可编辑的 Minecraft 游戏枪械与手持道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。有三维原型时还能查看同角度的局部白模、侧顶轮廓和横截面对照。
+用 Codex 和 Blockbench 制作可编辑的 Minecraft 枪械、坦克、直升机、其他载具与硬表面道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。有三维原型时还能查看同角度的局部白模、侧顶轮廓和横截面对照。
 
 **第一次使用，只需在对话里发这一行**
 
@@ -34,6 +34,12 @@ AI 会先问想做什么，再根据任务邀请你拖入文件、粘贴一个�
 **有参考时**
 
 > $minecraft-weapon 我把目标侧视图、俯视图和两把我做过的样本放在工坊的素材库里了。请用样本判断材质和细节密度，为目标做一个可编辑的方块模型。保留可动件分组，先出第一版四视图。
+
+**制作载具时**
+
+> $minecraft-weapon 用这份直升机网格做可编辑模型。我给的车模用来参考涂装，尺寸按同系列的机舱样本来。保留独立的主旋翼、尾旋翼和起落架，先做静态模型。
+
+可以混用不同用途的样本。优先按你的特别说明和项目约定，沿用同系列素材的比例、坐标与材质风格。通用新枪在缺少可比依据时，参考 [TaCZ 建模指南](https://tacwiki.mcma.club/zh/model_guide/model.html) 使用每米 48 格、枪口朝北、主体横向居中的约定。载具按自己的尺度与接地关系处理。AI 会在开工前列出假设。
 
 **已有模型时**
 
@@ -77,7 +83,7 @@ python $cli -w $w demo
 python $cli -w $w status Kite-03
 ```
 
-示例使用 68 个方块和 5 个分组生成原创扫描器 Kite-03，包含内嵌贴图与一段 2.4 秒的动画。重复运行会生成下一版。`publish` 也只在本机出稿。更多操作见 [工作区手册](skills/minecraft-weapon/references/workshop.md)、[造型与贴图](skills/minecraft-weapon/references/modeling.md) 和 [动画复查](skills/minecraft-weapon/references/animation.md)。
+示例使用 68 个方块和 5 个分组生成原创扫描器 Kite-03，包含内嵌贴图与一段 2.4 秒的动画。重复运行会生成下一版。`publish` 也只在本机出稿。更多操作见 [工作区手册](skills/minecraft-weapon/references/workshop.md)、[造型与贴图](skills/minecraft-weapon/references/modeling.md)、[载具制作](skills/minecraft-weapon/references/vehicles.md) 和 [动画复查](skills/minecraft-weapon/references/animation.md)。
 
 ## 能力范围
 
@@ -86,6 +92,7 @@ python $cli -w $w status Kite-03
 | 新建与修改 | 用 Python 编排方块、层级、像素材质、UV 图集和数字关键帧。生成 Blockbench 5 自由工程。现有项目需针对实际结构调整 |
 | 读取 | 未压缩 bbmodel、标准 Bedrock 几何与动画 JSON、图片尺寸、OBJ 三角面、部分 GMA 包的静态模型与配件、视频元数据及指定秒数抽帧。FBX 和 GLB 只登记 |
 | 造型与检查 | 按视距选择八面管、斜肩轨齿、简化折线。用 `new` 或 `budget` 设项目块数目标和上限，`audit --project` 查用量，超上限时 `publish` 不出稿。 按组研究样本，搭建圆角变高外壳、折线与镂空，按面绘制纹理。用 `profile` 量原型，`audit` 检查截面、轮廓差异与可疑透缝，`--detail` 放大局部对照 |
+| 位置与材质 | 用 `layout` 在同一网格叠看两份方块模型。`study` 支持将 Bedrock 逐面 UV 与指定 PNG 配对。多几何体文件可按标识选取 |
 | 预览 | 内嵌 PNG 的方块工程或白模，正交四视图、数字分组动画的局部 GIF |
 | 复核 | 相机、特殊插值、表达式、网格、贴图表现和游戏状态机需在对应软件复查。工具不直接把视频或网格转换成成品，也不自动部署模组 |
 

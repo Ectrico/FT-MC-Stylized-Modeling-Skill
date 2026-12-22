@@ -220,6 +220,7 @@ def doctor():
 
 def comparison_options(parser,profile=False):
     parser.add_argument('--part',action='extend',nargs='+',default=[],help='包内模型名、部件选择及挂点')
+    parser.add_argument('--geometry-id',help='原型 geo.json 中的几何体标识')
     parser.add_argument('--axes',help='原型的长、宽、高坐标轴')
     parser.add_argument('--group',action='extend',nargs='+',default=[],help='原型骨组，含子组')
     parser.add_argument('--sections',type=float,nargs='+',help='沿全长的截面位置，单位为百分比')
@@ -232,7 +233,7 @@ def comparison_options(parser,profile=False):
         parser.add_argument('--candidate-group',action='extend',nargs='+',default=[],help='候选骨组，含子组')
 
 def comparison(a):
-    options=dict(parts=a.part,axes=a.axes,groups=a.group,details=a.detail,angle=a.angle)
+    options=dict(parts=a.part,axes=a.axes,geometry_id=a.geometry_id,groups=a.group,details=a.detail,angle=a.angle)
     if a.sections:options['stations']=a.sections
     if a.task=='profile':options['reference']=a.file
     else:options.update(reference=a.ref,candidate_axes=a.candidate_axes,candidate_groups=a.candidate_group)
@@ -256,12 +257,22 @@ def main(argv=None):
         s.add_argument('--out',type=Path,help='新目录，省略时只读并返回 JSON')
         comparison_options(s,task=='profile')
         if task=='audit': s.add_argument('--project',help='按指定项目的方块预算复查')
+    s=sub.add_parser('layout',help='按编辑器原坐标核对方块模型位置、尺寸和轴心')
+    s.add_argument('file',type=Path)
+    s.add_argument('--group',action='extend',nargs='+',default=[],help='待查组，含子组')
+    s.add_argument('--geometry-id',help='待查 geo.json 中的几何体标识')
+    s.add_argument('--sample-id',help='参照 geo.json 中的几何体标识')
+    s.add_argument('--sample',type=Path,help='同坐标系的参照工程')
+    s.add_argument('--sample-group',action='extend',nargs='+',default=[],help='参照组，含子组')
+    s.add_argument('--out',type=Path,help='新建等比例叠图 PNG，省略则只读')
     sub.add_parser('init',help='初始化工作区').add_argument('--ref',action='append',default=[])
     sub.add_parser('scan',help='只读索引素材库')
     sub.add_parser('inspect',help='检查单个素材').add_argument('file',type=Path)
     s=sub.add_parser('study',help='汇总选定的方块模型风格')
     s.add_argument('files',type=Path,nargs='+')
     s.add_argument('--group',nargs='+',action='extend',default=[],help='细看指定组及子组的造型与材质')
+    s.add_argument('--geometry-id',help='单份 geo.json 中的几何体标识')
+    s.add_argument('--texture',type=Path,help='单个 Bedrock 几何体的逐面 UV 配套 PNG')
     s=sub.add_parser('frames',help='按指定秒数从本地视频截取参考帧')
     s.add_argument('file',type=Path)
     s.add_argument('output',type=Path)
@@ -304,10 +315,13 @@ def main(argv=None):
         from geometry import report
         cap=limits(root,a.project) if getattr(a,'project',None) else None
         return report(a.out,source=a.file if a.task=='audit' else None,limits=cap,**comparison(a))
+    if a.task=='layout':
+        from layout import review
+        return review(a.file,a.group,a.sample,a.sample_group,a.out,a.geometry_id,a.sample_id)
     if a.task=='inspect':return inspect(a.file)
     if a.task=='study':
         from study import summarize
-        return summarize(a.files,a.group)
+        return summarize(a.files,a.group,a.texture,a.geometry_id)
     if a.task=='frames':
         from study import frames
         return frames(a.file,a.output,a.seconds)

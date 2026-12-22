@@ -11,6 +11,7 @@ skills/minecraft-weapon/SKILL.md
 skills/minecraft-weapon/agents/openai.yaml
 skills/minecraft-weapon/references/animation.md
 skills/minecraft-weapon/references/modeling.md
+skills/minecraft-weapon/references/vehicles.md
 skills/minecraft-weapon/references/workshop.md
 skills/minecraft-weapon/scripts/complexity.py
 skills/minecraft-weapon/scripts/craft.py
@@ -18,6 +19,7 @@ skills/minecraft-weapon/scripts/demo.py
 skills/minecraft-weapon/scripts/details.py
 skills/minecraft-weapon/scripts/geometry.py
 skills/minecraft-weapon/scripts/inspect_asset.py
+skills/minecraft-weapon/scripts/layout.py
 skills/minecraft-weapon/scripts/preview.py
 skills/minecraft-weapon/scripts/shapes.py
 skills/minecraft-weapon/scripts/source_mesh.py

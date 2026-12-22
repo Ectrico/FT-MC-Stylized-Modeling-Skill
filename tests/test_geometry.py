@@ -182,6 +182,94 @@ class Geometry(unittest.TestCase):
         info=w.main(['profile',str(self.file),'--group','case'])['reference']
         self.assertEqual(info['size'],[6,2,2])
 
+    def test_vehicle_railing_is_not_a_track_tooth(self):
+        from complexity import breakdown
+        g=self.m.group('deck_railings')
+        self.m.box(g,'bar',(0,1,2),(1,1,5),'#123456')
+        self.assertFalse(breakdown(self.m.finish())['notes'])
+
+    def test_original_coordinates_and_shared_grid(self):
+        self.m.box(self.group,'body',(0,2,3),(2,4,10),'#123456')
+        self.m.save(self.file)
+        other=self.folder/'offset.bbmodel'
+        other_data=load(self.file)
+        for field in ('from','to','origin'):
+            other_data['elements'][0][field][1]+=2
+        other.write_text(json.dumps(other_data),encoding='utf8')
+        # A translation is invisible to a normalized silhouette check.
+        self.assertEqual(geo.geometry(self.file)[0],geo.geometry(other)[0])
+        opts=['layout',str(other),'--sample',str(self.file)]
+        raw=w.main(opts)
+        self.assertEqual(raw['model']['min_xyz'],[-1,2,-2])
+        self.assertEqual(raw['model']['size_xyz'],[2,4,10])
+        self.assertEqual(raw['sample']['min_xyz'],[-1,0,-2])
+        self.assertEqual(len(list(self.folder.iterdir())),2)
+        pic=self.folder/'coords.png'
+        w.main(opts+['--out',str(pic)])
+        with Image.open(pic) as im:
+            colors={rgb for _,rgb in im.getcolors(4096)}
+            self.assertTrue({(9,125,121),(207,93,40),(37,61,85)}<=colors)
+        with self.assertRaises(FileExistsError):w.main(opts+['--out',str(pic)])
+        with self.assertRaises(ValueError):w.main(['layout',str(other),'--sample-group','body'])
+
+    def test_layout_transformed_pivot_and_hidden_groups(self):
+        child=self.m.group('wheel',origin=(2,0,0),parent=self.group)
+        self.m.box(child,'rim',(2,0,0),(2,4,6),'#123456')
+        ghost=self.m.group('unused')
+        self.m.box(ghost,'helper',(60,0,0),(1,1,1),'#445566')
+        data=self.m.finish()
+        data['groups'][0]['rotation']=[0,0,90]
+        data['groups'][2]['visibility']=False
+        self.file.write_text(json.dumps(data),encoding='utf8')
+        self.assertEqual(w.main(['layout',str(self.file)])['model']['cubes'],1)
+        part=w.main(['layout',str(self.file),'--group','wheel'])['model']
+        for got,want in zip(part['pivots'][0]['xyz'],[0,2,0]):self.assertAlmostEqual(got,want)
+        for got,want in zip(part['size_xyz'],[4,2,6]):self.assertAlmostEqual(got,want)
+        with self.assertRaises(ValueError):w.main(['layout',str(self.file),'--group','unused'])
+
+    def test_select_bedrock_body_and_sample_uv(self):
+        body=dict(description=dict(identifier='geometry.cart',texture_width=8,texture_height=8),
+                  bones=[dict(name='cabin',pivot=[2,1,3],cubes=[
+                      dict(origin=[1,0,-3],size=[2,2,8],uv=dict(north=dict(uv=[4,0],uv_size=[-4,4])))])])
+        spare=dict(description=dict(identifier='geometry.wheel',texture_width=8,texture_height=8),
+                   bones=[dict(name='spare',cubes=[dict(origin=[10,0,0],size=[2,2,2],uv=[0,0])])])
+        f=self.folder/'cart.geo.json'
+        f.write_text(json.dumps({'minecraft:geometry':[spare,body]}))
+        tex=self.folder/'paint.png'
+        im=Image.new('RGB',(16,16),'#cc1122')
+        im.paste('#113355',(0,0,8,8))
+        im.save(tex)
+        before=[digest(f),digest(tex)]
+        self.assertEqual(inspect(f)['geometry'][1]['id'],'geometry.cart')
+        args=[str(f),'--geometry-id','geometry.cart']
+        profile=w.main(['profile',*args])['reference']
+        self.assertEqual(profile['geometry_id'],'geometry.cart')
+        self.assertEqual(profile['size'],[8,2,2])
+        layout=w.main(['layout',*args,'--sample',str(f),'--sample-id','geometry.wheel'])
+        self.assertEqual(layout['model']['pivots'][0]['xyz'],[-2,1,3])
+        self.assertEqual(layout['sample']['min_xyz'],[-12,0,0])
+        info=w.main(['study',*args,'--texture',str(tex),'--group','cabin'])['samples'][0]
+        panel=info['local_groups']['cabin']
+        self.assertEqual(panel['median_density'],4)
+        self.assertEqual(panel['swatches'],['#113355'])
+        self.assertFalse(w.main(['study',*args])['samples'][0]['atlas_swatches'])
+        for opts in (['layout',str(f)],['profile',str(f),'--geometry-id','missing'],
+                     ['study',str(f),'--geometry-id','geometry.wheel','--texture',str(tex)],
+                     ['study',str(f),str(f),'--texture',str(tex)]):
+            with self.assertRaises(ValueError):w.main(opts)
+        self.m.box(self.group,'cab',(-2,1,1),(2,2,8),'#113355')
+        self.m.save(self.file)
+        cmd=['-w',str(self.folder/'ws')]
+        w.main(cmd+['init'])
+        w.main(cmd+['new','cart'])
+        opt=['--ref',*args]
+        audit=w.main(['audit',str(self.file),*opt])
+        version=w.main(cmd+['publish','cart',str(self.file),'--note','cart',*opt])
+        report=load(Path(version['model']).with_name('geometry.json'))
+        self.assertEqual(report['reference'],audit['reference'])
+        self.assertEqual(report['reference']['geometry_id'],'geometry.cart')
+        self.assertEqual([digest(f),digest(tex)],before)
+
     def test_bone_selection(self):
         f=self.folder/'sample.geo.json'
         bones=[dict(name='parent',pivot=[0,0,0],rotation=[0,0,90]),

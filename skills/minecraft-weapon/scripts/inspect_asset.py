@@ -183,6 +183,10 @@ def check(d, portable=False, study=False):
                 groups=[g['name'] for g in groups.values()], resolution=d.get('resolution'),
                 textures=len(textures), clips=clips, notes=notes)
 
+def geometries(data):
+    return data.get('minecraft:geometry') or [
+        dict(v,description=dict(identifier=k)) for k,v in data.items() if k.startswith('geometry.')]
+
 def inspect(path):
     path = Path(path)
     name = path.name.lower()
@@ -193,10 +197,9 @@ def inspect(path):
         return check(load(path))
     if name.endswith('.geo.json'):
         d = load(path)
-        geometries = d.get('minecraft:geometry') or [v for k,v in d.items() if k.startswith('geometry.')]
         return {'geometry':[dict(id=g.get('description',{}).get('identifier'),
              groups=[b['name'] for b in g.get('bones',[])],
-             cubes=sum(len(b.get('cubes',[])) for b in g.get('bones',[]))) for g in geometries]}
+             cubes=sum(len(b.get('cubes',[])) for b in g.get('bones',[]))) for g in geometries(d)]}
     if name.endswith('.json'):
         d = load(path)
         return dict(animations=list(d.get('animations',{})),controllers=list(d.get('animation_controllers',{})))

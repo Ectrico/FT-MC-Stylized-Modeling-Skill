@@ -1,5 +1,5 @@
 interface:
-  display_name: "Minecraft 道具工坊"
-  short_description: "按对话引导收集原型和风格样本，确认后制作方块模型、贴图和动画"
+  display_name: "Minecraft 模型工坊"
+  short_description: "按样本制作枪械、坦克、直升机等方块模型与贴图，核对尺寸、位置和手持动画"
   default_prompt: "用 $minecraft-weapon 引导我准备素材，核对清单后问我是否开始制作。"
   brand_color: "#087E80"

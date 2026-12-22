@@ -25,17 +25,57 @@ def face_palette(im,logical,uv,local):
     if shades and min(u-x,v-y)>=3:
         local['contrast'].append(max(shades)-min(shades))
 
-def example(path,selection=()):
-    if path.suffix.lower()!='.bbmodel':
-        raise ValueError('study 仅统计 .bbmodel')
-    d=load(path)
+def bedrock_sample(data,atlas,identifier):
+    from geometry import bedrock,select_geometry
+    from PIL import Image
+    source=select_geometry(data,identifier)
+    model=bedrock(data,identifier)
+    desc=source.get('description',{})
+    dims={a:desc.get('texture_'+a,data.get('texture'+a)) for a in ('width','height')}
+    model['resolution']=dims
+    if not atlas:
+        return model,{},['未提供 --texture，仅统计形体']
+    if not all(isinstance(n,(float,int)) and isfinite(n) and n>0 for n in dims.values()):
+        raise ValueError('缺少有效的逻辑贴图尺寸')
+    with Image.open(atlas,formats=['PNG']) as png:
+        if png.width*png.height>16777216:
+            raise ValueError('单张贴图超过 1600 万像素')
+        image=png.convert('RGBA')
+    model['textures']=[dict(width=image.width,height=image.height)]
+    cubes=(c for g in source['bones'] for c in g.get('cubes',[]))
+    missing=0
+    for cube,elem in zip(cubes,model['elements'],strict=True):
+        faces=elem['faces']={}
+        uv=cube.get('uv')
+        if isinstance(uv,dict):
+            for side,spec in uv.items():
+                if side not in ('north','south','east','west','up','down'):continue
+                if 'uv' not in spec or 'uv_size' not in spec:continue
+                x,y=spec['uv']
+                w,h=spec['uv_size']
+                faces[side]=dict(texture=0,uv=[x,y,x+w,y+h],rotation=spec.get('uv_rotation',0))
+        if not isinstance(uv,dict) or not faces or len(faces)!=len(uv):missing+=1
+    if not any(e.get('faces') for e in model['elements']):
+        raise ValueError('没有可读的逐面 UV，请提供含 uv_size 的逐面 UV 或已嵌入贴图的 bbmodel')
+    notes=[f'{missing} 块缺少部分或全部逐面 UV，材质仅统计可读面'] if missing else []
+    return model,{0:image},notes
+
+def example(path,selection=(),atlas=None,identifier=None):
+    is_geo=path.name.lower().endswith('.geo.json')
+    if is_geo:
+        d,images,notes=bedrock_sample(load(path),atlas,identifier)
+    elif path.suffix.lower()=='.bbmodel' and atlas is None and identifier is None:
+        d=load(path)
+        images={i:texture(t) for i,t in enumerate(d.get('textures',[]))
+                if t.get('source','').startswith('data:image/png;base64,')}
+        notes=[]
+    else:
+        raise ValueError('study 支持 bbmodel 和 geo.json，--texture 与 --geometry-id 仅用于后者')
     info=check(d,study=True)
+    info['notes'].extend(notes)
     palette=Counter()
-    images={}
-    for index,tx in enumerate(d.get('textures',[])):
-        if not tx.get('source','').startswith('data:image/png;base64,'):continue
-        images[index]=texture(tx)
-        im=images[index].copy()
+    for image in images.values():
+        im=image.copy()
         im.thumbnail((256,256),resample=0)
         for count, rgba in im.getcolors(65536):
             if rgba[3]>=128:
@@ -93,7 +133,8 @@ def example(path,selection=()):
         local['median_thickness']=round(median(local.pop('thickness')),4)
     if not selection and len(per_group)>8:
         per_group=dict(sorted(per_group.items(),key=lambda p:-p[1]['cubes'])[:8])
-    return dict(file=path.name,selection=list(selection),local_groups=per_group,
+    return dict(file=path.name,geometry_id=identifier,texture=atlas.name if atlas else None,
+                selection=list(selection),local_groups=per_group,
                 major_parts=breakdown(d)['parts'][:8],cubes=info['cubes'],groups=len(info['groups']),
                 tilted_ratio=round(info['tilted']/max(1,info['cubes']),3),
                 atlas=info['resolution'],median_pixels_per_unit=round(median(sizes),2) if sizes else None,
@@ -101,10 +142,12 @@ def example(path,selection=()):
                 clips={x['name'].split('.')[-1]:x['seconds'] for x in info['clips']},
                 notes=info['notes'])
 
-def summarize(files,selection=()):
+def summarize(files,selection=(),atlas=None,identifier=None):
+    if (atlas is not None or identifier is not None) and len(files)!=1:
+        raise ValueError('指定外置贴图或几何体标识时请逐份分析，避免错配')
     samples,skipped=[],[]
     for p in dict.fromkeys(files):
-        try: samples.append(example(p,selection))
+        try: samples.append(example(p,selection,atlas,identifier))
         except (ValueError,OSError,TypeError,KeyError,IndexError,ArithmeticError,AttributeError) as exc:
             skipped.append(dict(file=p.name,error=str(exc)))
     if not samples: raise ValueError('无可读取的模型 '+str(skipped[:2]))

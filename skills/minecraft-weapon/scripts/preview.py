@@ -82,7 +82,7 @@ class Scene:
             self.cubes.append((self.parents[key],[add(o,apply(r,sub(q,o))) for q in points],e.get('faces',{})))
         if not self.cubes:raise ValueError('没有可见方块')
 
-    def vertices(self,t):
+    def transforms(self,t):
         local={}
         for key,ch,keys in self.keys:
             if ch in ('position','rotation','scale'):
@@ -100,6 +100,10 @@ class Scene:
             r=tuple(tuple(x*y for x,y in zip(row,size)) for row in r)
             pos=add(p,sub(apply(m,add(origin,shift)),apply(r,origin)))
             transforms[key]=(r,pos,vis and g.get('visibility',True) and max(map(abs,size))>1e-6)
+        return transforms
+
+    def vertices(self,t):
+        transforms=self.transforms(t)
         for key,points,faces in self.cubes:
             m,p,vis=transforms[key]
             if vis:yield [add(apply(m,q),p) for q in points],faces

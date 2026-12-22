@@ -56,7 +56,7 @@ def breakdown(model, limits=None):
     for uid, boxes in direct.items():
         label = groups[uid]['name'] if uid else '(root)'
         rotations = [tuple(round(a % 180, 2) for a in e.get('rotation', (0, 0, 0))) for e in boxes]
-        if re.search(r'导轨|皮卡汀尼|(?:^|[_ .-])rail|picatinny', label, re.I):
+        if re.search(r'导轨|皮卡汀尼|(?:^|[_ .-])rail(?:$|[_ .-])|picatinny', label, re.I):
             if not any(abs(v % 90 - 45) < .1 for angles in rotations for v in angles):
                 flags.append((label, '检查导轨截面，组内未见局部 45° 斜面'))
         if len(boxes) >= 24 and len(set(rotations)) >= 20:

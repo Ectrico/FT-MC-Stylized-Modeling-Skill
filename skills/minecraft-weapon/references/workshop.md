@@ -26,12 +26,29 @@ python $cli profile "./原型.gma" --part @parts --sections 4 20 35 57 84
 python $cli profile "./参考.obj" --axes=-x,y,z
 python $cli profile "./样本.geo.json" --group body
 python $cli study "./样本.bbmodel" --group shell handle
+python $cli inspect "./载具.geo.json"
+python $cli study "./载具.geo.json" --geometry-id geometry.rover --texture "./涂装.png" --group cabin wheels
+python $cli layout "./载具.geo.json" --geometry-id geometry.rover --group cabin
 ```
 
 - `profile` 和 `audit` 省略 `--out` 时只读并返回完整 JSON。指定 `--out` 将生成对照图与数据文件，只在确认制作后写入新目录。命令可独立于工作区运行。`profile` 只看原型，`audit` 用候选 bbmodel 对照原型，后者省略 `--ref` 只作自身检查。
-- `--axes` 按长、宽、高列出原型坐标轴。第一轴从前到后递增。方块和 OBJ 默认 `z,x,y`，GMA 默认 `-x,y,z`。负号开头用等号传值。`--group` 隔离方块模型骨组及子组，排除无关的手臂和替换件。`--candidate-axes` 和 `--candidate-group` 对候选单独设置。单个原型支持未压缩方块 bbmodel、单几何体方块 geo.json、三角形或平面凸多边形 OBJ、下述 GMA。最多 50 万三角面。FBX、GLB 或其他网格需在可信工具里选定装配后导出三角形 OBJ，保留方向和单位。若无法读取，说明限制并确认替代依据。
+- `--axes` 按长、宽、高列出原型坐标轴。第一轴从前到后递增。方块和 OBJ 默认 `z,x,y`，GMA 默认 `-x,y,z`。负号开头用等号传值。`--group` 隔离方块模型骨组及子组，排除无关的手臂和替换件。`--candidate-axes` 和 `--candidate-group` 对候选单独设置。单个原型支持未压缩方块 bbmodel、方块 geo.json、三角形或平面凸多边形 OBJ、下述 GMA。最多 50 万三角面。FBX、GLB 或其他网格需在可信工具里选定装配后导出三角形 OBJ，保留方向和单位。若无法读取，说明限制并确认替代依据。
 - GMA 支持未压缩 GMAD 2/3 包内成套的 MDL 48、VVD 4、DX90 VTX 7 三角列表，只读静态最高精度网格。`inspect` 最多列出 256 个模型、配套文件状态、部件各版本顶点数与骨名。`--part` 先给基础模型，再给附件。用完整包内路径或唯一文件名，`#` 后只选列出的部件，编号从 0 起，省略 `#` 则各取第 0 项。`@` 后指定基础模型的刚性挂点，省略则沿用原坐标。多模型包必须选定组合。不要执行包内脚本。程序不还原运行时偏移、动画、蒙皮变形、材质或脚本控制的装配，必须看图核实。
-- `study` 在全局统计之外默认列出直接包含方块最多的八组。`--group` 按名称查看选中组及子组，指定嵌套组时归入最近的已选组。`local_groups` 中 `tilt_axes` 和 `angles` 是各方块自身转角统计，`median_thickness` 是最短边中位数。`swatches` 取自各面实际 UV，`median_contrast` 记录采样明暗极差的中位数，`median_density` 为每单位纹素数。未嵌入的贴图没有色样。组统计可能包含不可见面，需打开贴图复查。
+- `geo.json` 含多个几何体时，先 `inspect`，从列出的标识中选一个。给 `profile`、`study`、`layout`、`audit --ref` 和 `publish --ref` 传入相同的 `--geometry-id`。一个几何体内可以选多个组。分体资源逐份检查，避免将所有状态或皮肤混合统计。
+- `study` 在全局统计之外默认列出直接包含方块最多的八组。`--group` 按名称查看选中组及子组，指定嵌套组时归入最近的已选组。`local_groups` 中 `tilt_axes` 和 `angles` 是各方块自身转角统计，`median_thickness` 是最短边中位数。`swatches` 取自各面实际 UV，`median_contrast` 记录采样明暗极差的中位数，`median_density` 为每单位纹素数。bbmodel 只采已嵌入的 PNG。Bedrock 几何体可用 `--texture` 显式配一张 PNG，只分析带 `uv_size` 的逐面 UV，按逻辑尺寸换算实际纹素。只有盒式 UV 时改用逐面 UV 或内嵌贴图的工程。不自动搜索贴图。缺贴图时几何体只统计形体。组统计可能包含不可见面，需打开贴图复查。
+
+## 核对原坐标
+
+`layout` 不播放动画，按 Blockbench 的 XYZ 返回可见方块范围、尺寸和经过父组变换的枢轴。默认报告顶层组的枢轴，`--group` 可指定部件。支持 bbmodel 和 Bedrock 方块几何体，后者先转换到编辑器坐标。预览手臂、备用状态、仅用于定位的方块会影响读数，先隔离主体。
+
+确认制作后，可给 `--out` 指定尚不存在的 PNG 文件，父目录应已建立。省略它只读取数据。对照工程可独立指定 `--sample-id` 和 `--sample-group`。
+
+```powershell
+python $cli layout "./草稿.bbmodel" --group body --sample "./上版.bbmodel" --sample-group body --out "./位置.png"
+python $cli layout "./草稿.bbmodel" --sample "./载具.geo.json" --sample-id geometry.rover --out "./整车位置.png"
+```
+
+青色为待查件，橙色为参照，深蓝为重叠，黄点为原点。两者使用相同的原点、倍率和网格。侧视 Y 向上，俯视 X 向上，Z 均向右。图上不读取透明度和游戏内变换。先核实两份工程的坐标约定，再判断偏差。常规 `profile` 与 `audit` 的归一化轮廓图无法替代这一步。独立位置图保存在项目中，需单独链接，不在自动验收归档范围内。
 
 ## 确认后管理素材
 
@@ -43,7 +60,7 @@ python $cli study "./样本一.bbmodel" "./样本二.bbmodel"
 python $cli frames "./参考.mp4" "./抽帧一" 0.2 0.45 0.78
 ```
 
-`init` 只运行一次。`--ref` 可省略或重复，按调用时目录解析并保存绝对路径。以后编辑 `workspace.json` 的 `references` 数组添加外部库，配置内的相对路径按工作区根解析。默认 `素材库` 可放子文件夹。`scan` 只更新本地 `index.json`，跳过隐藏目录、子目录联接和符号链接。`study` 仅读选定的 bbmodel，异常样本会有 notes 或 skipped。`frames` 只接受本地 MP4、MOV、MKV 和新目录，每次最多 48 个时间点。大文件可保留在原处。同一目标引用不同目录中的同名文件时，在制作记录里按原路径区分，避免把同名文件平铺复制进输入目录。
+`init` 只运行一次。`--ref` 可省略或重复，按调用时目录解析并保存绝对路径。以后编辑 `workspace.json` 的 `references` 数组添加外部库，配置内的相对路径按工作区根解析。默认 `素材库` 可放子文件夹。`scan` 只更新本地 `index.json`，跳过隐藏目录、子目录联接和符号链接。`study` 只读取选定的 bbmodel、geo.json 和显式配对的 PNG，异常样本会有 notes 或 skipped。`frames` 只接受本地 MP4、MOV、MKV 和新目录，每次最多 48 个时间点。大文件可保留在原处。同一目标引用不同目录中的同名文件时，在制作记录里按原路径区分，避免把同名文件平铺复制进输入目录。
 
 ## 块数预算
 

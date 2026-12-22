@@ -6,7 +6,7 @@ import json
 from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFont, ImageChops
 from complexity import breakdown
-from inspect_asset import load, texture, digest
+from inspect_asset import load, texture, digest, geometries
 from preview import Scene, FACES
 
 DEFAULT_CUTS=(5,15,28,37,45,55,65,75,86,95)
@@ -45,10 +45,16 @@ def obj_faces(path):
                     raise ValueError(f'OBJ 有凹多边形，请先三角化，第 {no} 行')
             for i in range(2,len(face)):yield face[0],face[i-1],face[i]
 
-def bedrock(data):
-    geometries=data.get('minecraft:geometry') or [v for k,v in data.items() if k.startswith('geometry.')]
-    if len(geometries)!=1:raise ValueError('请提供单个几何体的 geo.json')
-    bones=geometries[0]['bones']
+def select_geometry(data,identifier=None):
+    matches=geometries(data)
+    if identifier is not None:
+        matches=[g for g in matches if g.get('description',{}).get('identifier')==identifier]
+    if len(matches)!=1:
+        raise ValueError('需唯一几何体，先 inspect 查看标识，再指定 --geometry-id 或 --sample-id')
+    return matches[0]
+
+def bedrock(data,identifier=None):
+    bones=select_geometry(data,identifier)['bones']
     nodes={b['name']:dict(uuid='bone'+str(i),children=[]) for i,b in enumerate(bones)}
     if len(bones)!=len(nodes):raise ValueError('骨骼重名')
     roots=[];groups=[];elements=[]
@@ -72,7 +78,7 @@ def bedrock(data):
             elements.append(item)
     return dict(elements=elements,groups=groups,outliner=roots)
 
-def bb_faces(d,groups=()):
+def static_scene(d,groups=()):
     if any(e.get('type')=='mesh' and e.get('visibility',True) for e in d['elements']):
         raise ValueError('含网格元素的工程请先将可见网格导出为 OBJ')
     # Static study also works with external textures and unpreviewable animation tracks.
@@ -84,19 +90,23 @@ def bb_faces(d,groups=()):
         for u in scene.order:
             if scene.parents[u] in nodes:nodes.add(u)
         scene.cubes=[c for c in scene.cubes if c[0] in nodes]
-    for points,_ in scene.vertices(0):
+    return scene
+
+def bb_faces(d,groups=()):
+    for points,_ in static_scene(d,groups).vertices(0):
         for a,b,c,e in FACES.values():
             yield points[a],points[b],points[c]
             yield points[c],points[e],points[a]
 
-def geometry(path,axes=None,parts=(),groups=(),model=None):
+def geometry(path,axes=None,parts=(),groups=(),model=None,geometry_id=None):
     path=Path(path)
     ext=path.suffix.lower()
     if parts and ext!='.gma':raise ValueError('--part 仅用于 GMA')
     geo=path.name.lower().endswith('.geo.json')
+    if geometry_id is not None and not geo:raise ValueError('--geometry-id 仅用于 geo.json')
     if groups and ext!='.bbmodel' and not geo:raise ValueError('--group 仅用于方块模型')
     if ext=='.bbmodel':faces=bb_faces(model if model is not None else load(path),groups)
-    elif geo:faces=bb_faces(bedrock(load(path)),groups)
+    elif geo:faces=bb_faces(bedrock(load(path),geometry_id),groups)
     elif ext=='.obj':faces=obj_faces(path)
     elif ext=='.gma':
         from source_mesh import mesh
@@ -122,6 +132,7 @@ def geometry(path,axes=None,parts=(),groups=(),model=None):
     norm=[tuple(((x-x0)*scale,(y-y0)*scale,(z-z0)*scale) for x,y,z in t) for t in triangles]
     info=dict(file=path.name,axes=axes,triangles=len(norm),size=[round(x,6) for x in sizes],
               origin=[x0,y0,z0],parts=list(parts),groups=list(groups))
+    if geometry_id is not None:info['geometry_id']=geometry_id
     return norm,info
 
 def cut(tris,x):
@@ -454,15 +465,15 @@ def diagram(info,masks,cuts):
     return im
 
 def analyze(source=None,reference=None,parts=(),axes=None,stations=DEFAULT_CUTS,groups=(),
-            candidate_axes=None,candidate_groups=(),model=None,details=(),angle=(-29,19),limits=None):
+            candidate_axes=None,candidate_groups=(),model=None,details=(),angle=(-29,19),limits=None,geometry_id=None):
     if len(details)>6 or any(not 0<=lo<hi<=100 for lo,hi in details):
         raise ValueError('最多六个局部范围，起止位置在 0 到 100 之间且递增')
     if not all(map(isfinite,angle)):raise ValueError('观察角度有误')
     if not stations or len(stations)>24 or any(not 0<x<100 for x in stations):
         raise ValueError('需要 1 至 24 个截面位置，每项大于 0 小于 100')
-    if not reference and (parts or axes or groups):raise ValueError('需指定原型 --ref')
+    if not reference and (parts or axes or groups or geometry_id is not None):raise ValueError('需指定原型 --ref')
     stations=sorted(set(stations))
-    a,left=geometry(reference,axes,parts,groups) if reference else ([],None)
+    a,left=geometry(reference,axes,parts,groups,geometry_id=geometry_id) if reference else ([],None)
     if left:left['sha256']=digest(reference)
     if source and Path(source).suffix.lower()!='.bbmodel':raise ValueError('候选必须为 bbmodel')
     if source and model is None:model=load(source)
