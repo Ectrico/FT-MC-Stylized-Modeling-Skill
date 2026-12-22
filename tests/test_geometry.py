@@ -229,6 +229,30 @@ class Geometry(unittest.TestCase):
             self.assertAlmostEqual(a['width'],3/18*100,places=3)
             self.assertAlmostEqual(a['height'],(2.5+x*.015)/18*100,places=3)
 
+    def test_open_notches(self):
+        reference=Image.new('L',(1016,120))
+        ImageDraw.Draw(reference).rectangle((8,13,1008,103),fill=255)
+        current=reference.copy()
+        draw=ImageDraw.Draw(current)
+        draw.rectangle((450,86,452,103),fill=0)
+        draw.rectangle((453,94,454,103),fill=0)  # two-step return
+        draw.rectangle((655,13,657,35),fill=0)
+        draw.rectangle((225,13,330,39),fill=0)  # broad recess
+        draw.rectangle((409,13,410,14),fill=0)  # shallow
+        draw.rectangle((155,56,157,70),fill=0)  # enclosed
+        draw.rectangle((995,72,1008,103),fill=0)  # open end
+        found=geo.open_notches(reference,current,10)
+        self.assertEqual([(e['start'],e['end']) for e in found],[(44.2,44.7),(64.7,65.)])
+        self.assertAlmostEqual(found[0]['depth'],1.8)
+        self.assertGreater(found[0]['center'],0)
+        self.assertLess(found[1]['center'],0)
+        self.assertEqual(len(geo.holes(current,10)),1)
+        self.assertFalse(geo.open_notches(current,current,10))
+        ImageDraw.Draw(reference).rectangle((447,86,451,103),fill=0)
+        self.assertEqual(len(geo.open_notches(reference,current,10)),1)
+        windows=geo.opening_windows({'side':dict(open_notches=found),'top':{}})
+        self.assertEqual(len(windows),2)
+
     def test_opening_windows(self):
         def slit(x,y,area=.1):
             return dict(start=x-.1,end=x+.1,area=area,center=y)

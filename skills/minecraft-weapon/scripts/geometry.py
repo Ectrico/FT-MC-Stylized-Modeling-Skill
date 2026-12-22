@@ -248,6 +248,46 @@ def unmatched(old,new):
         else:lost.append(a)
     return lost,remaining
 
+def open_notches(reference,candidate,scale):
+    """Flag new narrow recesses connected to the exterior on either long edge."""
+    width,height=candidate.size
+    def profiles(image):
+        transposed=image.transpose(Image.Transpose.TRANSPOSE)
+        limits=[transposed.crop((0,x,height,x+1)).getbbox() for x in range(width)]
+        # Depth is positive toward the interior on both sides of the silhouette.
+        return [[(b[0] if side==0 else height-b[2]) if b else None
+                 for b in limits] for side in (0,1)]
+    result=[]
+    jump=max(2,ceil(.35*scale))
+    depth=max(3,ceil(.6*scale))
+    span=max(2,round(1.25*scale))
+    margin=max(1,round(.5*scale))
+    for side,(old,new) in enumerate(zip(profiles(reference),profiles(candidate))):
+        stop=0
+        for start in range(1,width-1):
+            left=new[start-1]
+            if start<stop or left is None or new[start] is None or new[start]-left<jump:
+                continue
+            peak=new[start]
+            best=None
+            for end in range(start+1,min(width,start+span+1)):
+                if new[end] is None:break
+                if best and new[end]-new[end-1]>=jump:break
+                peak=max(peak,new[end])
+                base=max(left,new[end])
+                if new[end-1]-new[end]<jump or peak-base<depth:continue
+                # Ignore a similar feature in the reference even if shifted a little.
+                region=old[max(0,start-margin):end+margin]
+                if None in region or peak-max(region)<depth/2:break
+                if not best or peak-base>best[0]:best=(peak-base,end,base)
+            if best:
+                distance,stop,base=best
+                center=(base+distance/2-height/2)/scale
+                result.append(dict(start=round((start-8)/scale,3),end=round((stop-8)/scale,3),
+                                   depth=round(distance/scale,3),
+                                   center=round(-center if side else center,3)))
+    return sorted(result,key=lambda x:x['start'])
+
 def measure(ref,model,axis):
     extent=max(abs(p[axis]) for geo in (ref,model) for t in geo for p in t)
     k=min(48,3200/max(1,2*extent))
@@ -260,7 +300,7 @@ def measure(ref,model,axis):
         union=ImageChops.lighter(l,r).histogram()[255]
         item['overlap']=round(ImageChops.darker(l,r).histogram()[255]/max(1,union),4)
         lost,added=unmatched(old,new)
-        item.update(missing_openings=lost,extra_openings=added)
+        item.update(missing_openings=lost,extra_openings=added,open_notches=open_notches(l,r,k))
     return item,(l,r)
 
 def materials(d):
@@ -305,6 +345,8 @@ def review(ref,model,rows,views,paint):
             for hole in v.get(key,[]):
                 if hole['area']>=(.08 if key=='missing_openings' else .5):
                     notes.append(f"{axis}{word}，位置 {hole['start']:g}–{hole['end']:g}%")
+        for gap in v.get('open_notches',[]):
+            notes.append(f"{axis}外缘窄缺口 {gap['start']:g}–{gap['end']:g}%，核对接缝或设计留空")
         small=[a for a in v.get('extra_openings',v['model_openings']) if a['area']<.5]
         if len(small)>=3:
             notes.append(f"{axis}有 {len(small)} 个小开口，检查 {small[0]['start']:g}–{small[-1]['end']:g}% 的斜面接缝")
@@ -314,13 +356,16 @@ def review(ref,model,rows,views,paint):
     return notes
 
 def opening_windows(views):
-    """Keep the largest unmatched small openings, one per neighbourhood."""
+    """Prioritize narrow notches, then small enclosed openings. Limit repeats."""
     candidates=[]
     for index,name in enumerate(('side','top')):
         for record in views[name].get('extra_openings',[]):
             if record['area']<.5:
                 x=(record['start']+record['end'])/2
                 candidates.append((record['area'],index,x,record['center']))
+        for record in views[name].get('open_notches',[]):
+            x=(record['start']+record['end'])/2
+            candidates.append((record['depth'],index,x,record['center']))
     selected=[]
     for _,i,x,y in sorted(candidates,reverse=True):
         if not any(i==k and abs(x-u)<2.4 and abs(y-v)<1.25 for k,u,v in selected):
@@ -390,7 +435,7 @@ def diagram(info,masks,cuts):
                 text(x+offset-54,y+221,f"{d['width']:.2f} x {d['height']:.2f}",16,c)
     if windows:
         base=start+ceil(len(cuts)/4)*266
-        text(28,base+10,'UNMATCHED OPENINGS    /    Candidate silhouette at projected scale. Check each marked area before and after editing.',17,white)
+        text(28,base+10,'EDGE NOTCHES AND OPENINGS    /    Candidate silhouette. Check each marked area before and after editing.',17,white)
         for j,(index,u,v) in enumerate(windows):
             mask=masks[index][1]
             x=24+j%4*366
