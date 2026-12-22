@@ -51,8 +51,9 @@ rim = m.group("handle")
 strip(m, rim, "arch", [(-4.5,1.65), (-4.5,2.15), (-4.27,2.45),
       (-4,2.53), (-2.1,2.435), (-1.84,2.33), (-1.61,2.1), (-1.61,1.5)],
       "zy", 0, .62, .18, "#f99148", "metal")
-m.box(base, "inset", (1.6,-.19,1), (.055,.8,7.2), "#17424a", "flat",
-      rotation=(5,0,0), face_styles={"east": ("#235562","crosshatch")})
+for sign, face in [(-1, "west"), (1, "east")]:
+    m.box(base, "inset_"+face, (sign*1.6,-.19,1), (.055,.8,7.2), "#17424a", "flat",
+          rotation=(5,0,0), face_styles={face: ("#235562","crosshatch")})
 m.save(sys.argv[2])
 ```
 
