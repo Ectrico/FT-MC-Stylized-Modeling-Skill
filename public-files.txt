@@ -14,10 +14,13 @@ skills/ft-mc-modeling/references/modeling.md
 skills/ft-mc-modeling/references/vehicles.md
 skills/ft-mc-modeling/references/workshop.md
 skills/ft-mc-modeling/scripts/complexity.py
+skills/ft-mc-modeling/scripts/contacts.py
 skills/ft-mc-modeling/scripts/craft.py
 skills/ft-mc-modeling/scripts/demo.py
 skills/ft-mc-modeling/scripts/details.py
 skills/ft-mc-modeling/scripts/geometry.py
+skills/ft-mc-modeling/scripts/glb.py
+skills/ft-mc-modeling/scripts/surfaces.py
 skills/ft-mc-modeling/scripts/inspect_asset.py
 skills/ft-mc-modeling/scripts/layout.py
 skills/ft-mc-modeling/scripts/preview.py
@@ -26,6 +29,7 @@ skills/ft-mc-modeling/scripts/source_mesh.py
 skills/ft-mc-modeling/scripts/study.py
 skills/ft-mc-modeling/scripts/workshop.py
 tests/test_geometry.py
+tests/test_glb.py
 tests/test_workshop.py
 tools/release.py
 安装.cmd

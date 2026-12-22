@@ -101,17 +101,20 @@ def bb_faces(d,groups=()):
 def geometry(path,axes=None,parts=(),groups=(),model=None,geometry_id=None):
     path=Path(path)
     ext=path.suffix.lower()
-    if parts and ext!='.gma':raise ValueError('--part 仅用于 GMA')
+    if parts and ext not in ('.gma','.glb'):raise ValueError('--part 仅用于 GMA 或 GLB')
     geo=path.name.lower().endswith('.geo.json')
     if geometry_id is not None and not geo:raise ValueError('--geometry-id 仅用于 geo.json')
     if groups and ext!='.bbmodel' and not geo:raise ValueError('--group 仅用于方块模型')
     if ext=='.bbmodel':faces=bb_faces(model if model is not None else load(path),groups)
     elif geo:faces=bb_faces(bedrock(load(path),geometry_id),groups)
     elif ext=='.obj':faces=obj_faces(path)
+    elif ext=='.glb':
+        from glb import Asset
+        faces=Asset(path,parts).faces()
     elif ext=='.gma':
         from source_mesh import mesh
         faces=mesh(path,parts)
-    else:raise ValueError('几何分析需要 GMA、OBJ、geo.json 或未压缩的方块 bbmodel')
+    else:raise ValueError('几何分析需要 GLB、GMA、OBJ、geo.json 或未压缩的方块 bbmodel')
     axes=axes or ('-x,y,z' if ext=='.gma' else 'z,x,y')
     fields=axes.lower().split(',')
     if len(fields)!=3 or not all(re.fullmatch('[+-]?[xyz]',s) for s in fields) or len({s[-1] for s in fields})!=3:
@@ -497,9 +500,23 @@ def analyze(source=None,reference=None,parts=(),axes=None,stations=DEFAULT_CUTS,
     info=dict(reference=left,model=right,units='percent of length, centered on bounds',
               sections=rows,views=views,material=paint,notes=notes,verdict='manual_review')
     if source:
+        from contacts import components
+        joins=info['contacts']=components(static_scene(model,candidate_groups))
+        if 'skipped' in joins:notes.append(joins['skipped'])
+        elif joins['count']>1:
+            names=sorted({g for p in joins['components'][1:] for g in p['groups']})
+            notes.append(f"静态可见方块分为 {joins['count']} 个未相接的整体，确认是否有悬空件或独立附件。检查 "+'、'.join(names[:6]))
         info['complexity']=breakdown(model,limits)
         notes.extend(info['complexity']['notes'])
     images={'geometry.png':diagram(info,masks,cuts)}
+    if reference and Path(reference).suffix.lower()=='.glb':
+        from glb import Asset
+        from surfaces import comparison
+        asset=Asset(reference,parts)
+        left['assembly']=asset.info
+        notes.extend(asset.notes)
+        images['surfaces.png']=comparison(asset,left,model,right)
+        notes.append('检查 surfaces.png 的两个相对面、厚度与斜视，逐项核对识别件、数量、留空和材料。')
     if details:
         from details import plate
         info['details']=dict(ranges=details,angle=angle)

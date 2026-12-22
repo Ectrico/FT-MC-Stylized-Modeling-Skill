@@ -32,10 +32,37 @@ python $cli layout "./载具.geo.json" --geometry-id geometry.rover --group cabi
 ```
 
 - `profile` 和 `audit` 省略 `--out` 时只读并返回完整 JSON。指定 `--out` 将生成对照图与数据文件，只在确认制作后写入新目录。命令可独立于工作区运行。`profile` 只看原型，`audit` 用候选 bbmodel 对照原型，后者省略 `--ref` 只作自身检查。
-- `--axes` 按长、宽、高列出原型坐标轴。第一轴从前到后递增。方块和 OBJ 默认 `z,x,y`，GMA 默认 `-x,y,z`。负号开头用等号传值。`--group` 隔离方块模型骨组及子组，排除无关的手臂和替换件。`--candidate-axes` 和 `--candidate-group` 对候选单独设置。单个原型支持未压缩方块 bbmodel、方块 geo.json、三角形或平面凸多边形 OBJ、下述 GMA。最多 50 万三角面。FBX、GLB 或其他网格需在可信工具里选定装配后导出三角形 OBJ，保留方向和单位。若无法读取，说明限制并确认替代依据。
+- `--axes` 按长、宽、高列出原型坐标轴。第一轴从前到后递增。方块和 OBJ 默认 `z,x,y`，GMA 默认 `-x,y,z`。负号开头用等号传值。`--group` 隔离方块模型骨组及子组，排除无关的手臂和替换件。`--candidate-axes` 和 `--candidate-group` 对候选单独设置。单个原型支持未压缩方块 bbmodel、方块 geo.json、三角形或平面凸多边形 OBJ、下述 GLB 和 GMA。最多 50 万三角面。FBX 或其他不支持的网格需在可信工具里选定装配后导出三角形 OBJ，保留方向和单位。若无法读取，说明限制并确认替代依据。
 - GMA 支持未压缩 GMAD 2/3 包内成套的 MDL 48、VVD 4、DX90 VTX 7 三角列表，只读静态最高精度网格。`inspect` 最多列出 256 个模型、配套文件状态、部件各版本顶点数与骨名。`--part` 先给基础模型，再给附件。用完整包内路径或唯一文件名，`#` 后只选列出的部件，编号从 0 起，省略 `#` 则各取第 0 项。`@` 后指定基础模型的刚性挂点，省略则沿用原坐标。多模型包必须选定组合。不要执行包内脚本。程序不还原运行时偏移、动画、蒙皮变形、材质或脚本控制的装配，必须看图核实。
 - `geo.json` 含多个几何体时，先 `inspect`，从列出的标识中选一个。给 `profile`、`study`、`layout`、`audit --ref` 和 `publish --ref` 传入相同的 `--geometry-id`。一个几何体内可以选多个组。分体资源逐份检查，避免将所有状态或皮肤混合统计。
 - `study` 在全局统计之外默认列出直接包含方块最多的八组。`--group` 按名称查看选中组及子组，指定嵌套组时归入最近的已选组。`local_groups` 中 `tilt_axes` 和 `angles` 是各方块自身转角统计，`median_thickness` 是最短边中位数。`swatches` 取自各面实际 UV，`median_contrast` 记录采样明暗极差的中位数，`median_density` 为每单位纹素数。bbmodel 只采已嵌入的 PNG。Bedrock 几何体可用 `--texture` 显式配一张 PNG，只分析带 `uv_size` 的逐面 UV，按逻辑尺寸换算实际纹素。只有盒式 UV 时改用逐面 UV 或内嵌贴图的工程。不自动搜索贴图。缺贴图时几何体只统计形体。组统计可能包含不可见面，需打开贴图复查。
+
+### 原始 GLB 与带材质对照
+
+`inspect` 列出当前场景参与绘制的网格节点、图元、面数、包围盒、材质和透明方式。默认选择活动场景的所有网格，可用 `--part 2 5` 选取两个节点，编号取自 `node`。检查互斥的变体，保留所需装配。原型和候选各自指定三个有符号坐标轴。对照图第一轴朝上，第二轴横向，第三轴表示深度。根据实际模型决定哪一面是正面。
+
+```powershell
+python $cli inspect ./case.glb
+python $cli profile ./case.glb --axes y,x,z --out ./study
+python $cli audit ./case.bbmodel --ref ./case.glb --axes y,x,z --candidate-axes y,x,z --detail 25 65 --out ./compare
+python $cli -w $w publish case ./case.bbmodel --ref ./case.glb --axes y,x,z --candidate-axes y,x,z --detail 25 65 --features ./features.json --note "核对双面装配与提手开口"
+```
+
+带 `--out` 的 GLB 分析及候选目录中，打开 `surfaces.png` 查看两侧、厚度和斜视。候选与原模按各自主轴等长、同视角比较。图像为基础色与近似光照，只合成最近的一层半透明表面。用 `layout` 单独复查实际尺寸和握点。不可把投影重合率当作整件还原度。
+
+GLB 出稿前，助手把实际核对结果写入草稿中的 UTF-8 JSON 文件。以下为独立示例。每个主要结构应单列，注明数量与位置、对应的真实组名、处理方法和省略原因。覆盖 front、back、profile，可另加 oblique。工具验证组名与记录完整性，将记录存入 `geometry.json`。其他格式可选用同一参数。无需用户手填。
+
+```json
+[
+  {"view":"front","feature":"箱盖左右两个锁扣","groups":["latches"],"decision":"两个扣体有凸起，细划线画进贴图"},
+  {"view":"back","feature":"箱背两只提手","groups":["handle_l","handle_r"],"decision":"分别保留两端固定点和中间净空"},
+  {"view":"profile","feature":"盖沿向外翻折","groups":["lid"],"decision":"用长斜面包边，侧看不穿过锁扣"}
+]
+```
+
+适用范围为单个内嵌 BIN 的 GLB 2.0，最大 256 MiB，普通三角图元、浮点位置、内嵌 PNG 或 JPEG 基础色贴图。刚性网格应用父子节点变换。蒙皮网格按绑定空间静态读取，需复核各部件共用坐标系。遇到混合空间、变形、扩展、压缩或外置贴图，可分组选取或先用可信编辑器烘焙指定装配。工具不解析外部 URI，不重现着色器、采样器、顶点色、骨骼运动及完整透明排序。若需转换，保留原始材质视图用于核对，注明缺失依据。
+
+`audit` 的 `contacts` 统计静态可见方块经组变换后的接触关系，容差为 0.00001 个模型单位。单独检查小组件是有意分离还是悬空。相交也算接触，连通不能证明无穿插或表面无缝。零厚度面或超过 5000 块时改用分组复核。
 
 ## 核对原坐标
 
@@ -108,4 +135,4 @@ python $cli render "./草稿一.bbmodel" "./动作.gif" --clip inspect --view si
 python $cli -w $w demo
 ```
 
-预览只写新文件。动作可用完整名或唯一末段，视角 `hero side front rear top`，每次最多 360 帧。`demo` 生成独立的 Kite-03 原创扫描器和 survey 动画。数字分组轨支持线性、阶跃和近似贝塞尔。正交预览按首帧取景，远距离移动可能出画。特殊插值、多值关键帧、表达式、网格、相机、约束和游戏渲染请用原工具复核。`inspect` 读取标准 JSON、OBJ 顶点范围、图片尺寸和视频元数据。GLB、FBX 仅登记。脚本不执行外部模型携带的指令。
+预览只写新文件。动作可用完整名或唯一末段，视角 `hero side front rear top`，每次最多 360 帧。`demo` 生成独立的 Kite-03 原创扫描器和 survey 动画。数字分组轨支持线性、阶跃和近似贝塞尔。正交预览按首帧取景，远距离移动可能出画。特殊插值、多值关键帧、表达式、网格、相机、约束和游戏渲染请用原工具复核。`inspect` 读取标准 JSON、OBJ 顶点范围、图片尺寸和视频元数据。GLB 另列网格节点与材质摘要。FBX 仅登记。脚本不执行外部模型携带的指令。

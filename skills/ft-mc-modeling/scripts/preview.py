@@ -126,6 +126,7 @@ class Scene:
             draw.line((0,j,width,j),fill=(21+a,31+a,44+a))
         pixels=im.load()
         depth=[-float('inf')]*(width*height)
+        glass={}
         for points,fs in boxes:
             pts=[((x-cx)*s+width/2,(y-cy)*s+height/2,z*s) for x,y,z in points]
             for side,idx in FACES.items():
@@ -163,9 +164,18 @@ class Scene:
                             tx=int((x0+u*(x1-x0))*sx)
                             ty=int((y0+v*(y1-y0))*sy)
                             color=bitmap[tx%tex.width,ty%tex.height]
-                            if color[3]<100:continue
-                        depth[row+i]=zz
-                        pixels[i,j]=tuple(min(255,int(c*light)) for c in color[:3])
+                            if not color[3]:continue
+                        rgb=tuple(min(255,int(c*light)) for c in color[:3])
+                        if color[3]<255:
+                            if row+i not in glass or zz>glass[row+i][0]:
+                                glass[row+i]=zz,color[3]/255,rgb
+                        else:
+                            depth[row+i]=zz
+                            pixels[i,j]=rgb
+        for n,(z,alpha,rgb) in glass.items():
+            if z>depth[n]:
+                xy=n%width,n//width
+                pixels[xy]=tuple(round(a*alpha+b*(1-alpha)) for a,b in zip(rgb,pixels[xy]))
         return im,fit
 
 def sheet(d):

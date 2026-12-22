@@ -133,7 +133,23 @@ def status(root,name):
             'versions':versions(child(p,OUTPUT)),
             'accepted':versions(child(child(root,APPROVED),name))}
 
-def publish(root,name,source,note,clip=None,**options):
+def feature_review(path,groups):
+    if not path:
+        raise ValueError('请先查看 audit 的 surfaces.png，按手册填写 --features 部件核对表')
+    rows=load(path)
+    required={'front','back','profile'}
+    if not isinstance(rows,list):raise ValueError('部件核对表需要 JSON 数组')
+    for r in rows:
+        if (not isinstance(r,dict) or r.get('view') not in ('front','back','profile','oblique')
+                or not all(isinstance(r.get(k),str) and r[k].strip() for k in ('feature','decision'))
+                or not isinstance(r.get('groups'),list) or not r['groups']
+                or any(g not in groups for g in r['groups'])):
+            raise ValueError('核对表需填写视角、观察到的结构、对应的真实候选组及取舍说明')
+        required.discard(r['view'])
+    if required:raise ValueError('缺少视角核对 '+', '.join(sorted(required)))
+    return rows
+
+def publish(root,name,source,note,clip=None,features=None,**options):
     from geometry import analyze
     from preview import sheet, motion
     folder=child(project(root,name),OUTPUT)
@@ -152,21 +168,25 @@ def publish(root,name,source,note,clip=None,**options):
         cap=limits(root,name)
         if cap['maximum'] and summary['cubes']>cap['maximum']:
             raise ValueError(f"全工程 {summary['cubes']} 块，超过项目上限 {cap['maximum']}，未生成版本")
+        glb=Path(options.get('reference') or '').suffix.lower()=='.glb'
+        rows=feature_review(features,summary['groups']) if features or glb else None
         sheet(d).save(pending/'preview.png')
         if clip: motion(d,clip,pending/'motion.gif')
         info,images=analyze(source=model,model=d,limits=cap,**options)
         for filename_png,im in images.items():im.save(pending/filename_png)
+        if rows:info['features']=rows
         write(pending/'geometry.json',info)
         summary['complexity']=info['complexity']
         summary['notes'].extend(info['notes'])
         hashes={x.name:digest(x) for x in pending.iterdir()}
         write(pending/'report.json',dict(project=name,version=number,note=note,clip=clip,
                     date=datetime.now(timezone.utc).isoformat(),sha256=hashes,review=summary,
-                    geometry=info['verdict'],details='details' in info))
+                    geometry=info['verdict'],details='details' in info,surfaces=glb))
         if dest.exists(): raise ValueError('版本已存在')
         pending.rename(dest)
     result={'model':str(dest/filename),'preview':str(dest/'preview.png'),'geometry':str(dest/'geometry.png'),
             'version':number,'cubes':summary['cubes'],'budget':cap,'notes':summary['notes'],'accepted':False}
+    if glb:result['surfaces']=str(dest/'surfaces.png')
     if 'details' in info:result['details']=str(dest/'details.png')
     return result
 
@@ -186,6 +206,7 @@ def accept(root,name,number):
         info=load(report)
         expected={name+'_'+version+'.bbmodel','preview.png'}
         if info.get('geometry'):expected.update(('geometry.png','geometry.json'))
+        if info.get('surfaces'):expected.add('surfaces.png')
         if info.get('details'):expected.add('details.png')
         if info.get('clip'): expected.add('motion.gif')
         if info['version']!=number or info['project']!=name or set(info['sha256'])!=expected:
@@ -219,7 +240,7 @@ def doctor():
             'ffmpeg':shutil.which('ffmpeg'),'ffprobe':shutil.which('ffprobe')}
 
 def comparison_options(parser,profile=False):
-    parser.add_argument('--part',action='extend',nargs='+',default=[],help='包内模型名、部件选择及挂点')
+    parser.add_argument('--part',action='extend',nargs='+',default=[],help='GMA 部件或 GLB 网格节点编号')
     parser.add_argument('--geometry-id',help='原型 geo.json 中的几何体标识')
     parser.add_argument('--axes',help='原型的长、宽、高坐标轴')
     parser.add_argument('--group',action='extend',nargs='+',default=[],help='原型骨组，含子组')
@@ -288,6 +309,7 @@ def main(argv=None):
     s.add_argument('id')
     budget_options(s)
     s=sub.add_parser('publish',help='生成本地候选版本')
+    s.add_argument('--features',type=Path,help='部件核对 JSON，GLB 出稿必填')
     s.add_argument('id')
     s.add_argument('file',type=Path)
     s.add_argument('--note',required=True)
@@ -342,7 +364,7 @@ def main(argv=None):
     if a.task=='budget':return set_limits(root,a.id,a.target_cubes,a.max_cubes)
     if a.task=='status':return status(root,a.id)
     if a.task=='demo':return demo(root,a.id)
-    if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip,**comparison(a))
+    if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip,features=a.features,**comparison(a))
     if a.task=='accept':return accept(root,a.id,a.version)
 
 if __name__=='__main__':

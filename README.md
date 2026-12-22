@@ -101,8 +101,9 @@ python $cli -w $w status Kite-03
 | 任务 | 当前支持 |
 | --- | --- |
 | 新建与修改 | 用 Python 编排方块、层级、像素材质、UV 图集和数字关键帧。生成 Blockbench 5 自由工程。现有项目需针对实际结构调整 |
-| 读取 | 未压缩 bbmodel、标准 Bedrock 几何与动画 JSON、图片尺寸、OBJ 三角面、部分 GMA 包的静态模型与配件、视频元数据及指定秒数抽帧。FBX 和 GLB 只登记 |
+| 读取 | 未压缩 bbmodel、标准 Bedrock 几何与动画 JSON、图片尺寸、OBJ 三角面、部分 GMA 包的静态模型与配件、视频元数据及指定秒数抽帧。支持内嵌式 GLB 2.0 三角网格和基础色材质，FBX 只登记 |
 | 造型与检查 | 按视距选择八面管、斜肩轨齿、简化折线。用 `new` 或 `budget` 设项目块数目标和上限，`audit --project` 查用量，超上限时 `publish` 不出稿。 按组研究样本，搭建圆角变高外壳、折线与镂空，按面绘制纹理。用 `profile` 量原型，`audit` 检查截面、轮廓差异与可疑透缝，`--detail` 放大局部对照 |
+| 多面复核 | GLB 的 `profile` 和 `audit` 可输出 `surfaces.png`，核对正反面、侧面和斜视。助手在 `publish --ref` 使用 GLB 时通过 `--features` 记录识别件与候选分组。静态方块检查会提示独立部件和疑似悬空件。参见[工作区手册](skills/ft-mc-modeling/references/workshop.md) |
 | 位置与材质 | 用 `layout` 在同一网格叠看两份方块模型。`study` 支持将 Bedrock 逐面 UV 与指定 PNG 配对。多几何体文件可按标识选取 |
 | 预览 | 内嵌 PNG 的方块工程或白模，正交四视图、数字分组动画的局部 GIF |
 | 复核 | 相机、特殊插值、表达式、网格、贴图表现和游戏状态机需在对应软件复查。工具不直接把视频或网格转换成成品，也不自动部署模组 |

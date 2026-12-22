@@ -190,6 +190,9 @@ def geometries(data):
 def inspect(path):
     path = Path(path)
     name = path.name.lower()
+    if name.endswith('.glb'):
+        from glb import Asset
+        return Asset(path).info
     if name.endswith('.gma'):
         from source_mesh import catalog
         return catalog(path)
