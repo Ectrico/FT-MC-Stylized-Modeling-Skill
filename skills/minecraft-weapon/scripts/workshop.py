@@ -1,0 +1,261 @@
+"""Local production workspace. No network, publishing service or game installation needed."""
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from inspect_asset import check, digest, inspect, linked, load, scan, TYPES
+
+CONFIG = 'workspace.json'
+PROJECTS = '制作项目'
+APPROVED = '已验收'
+LIBRARY = '素材库'
+OUTPUT = '输出'
+INPUT = '输入'
+DRAFT = '草稿'
+
+def write(path, data):
+    with path.open('x', encoding='utf8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False, allow_nan=False)
+        f.write('\n')
+
+def child(root, name):
+    if (not re.fullmatch(r'[\w -]{1,64}', name) or name.strip()!=name or
+        name.upper() in {'CON','PRN','AUX','NUL',*('COM'+str(i) for i in range(10)),
+                         *('LPT'+str(i) for i in range(10))}):
+        raise ValueError('名称可用中文、数字、字母、空格、下划线或连字符，不能用系统保留名')
+    p = root / name
+    if p.is_symlink() or (p.exists() and linked(p)) or p.resolve().parent!=root.resolve():
+        raise ValueError('工作区输出不能指向外部目录 '+str(p))
+    return p
+
+def start(root, refs):
+    roots = [str(Path(x).expanduser().resolve(strict=True)) for x in refs]
+    if any(not Path(x).is_dir() for x in roots):
+        raise ValueError('--ref 需要目录')
+    root.mkdir(parents=True,exist_ok=True)
+    if (root/CONFIG).exists():
+        raise ValueError('已有工作区，请直接使用或编辑 workspace.json')
+    for name in (LIBRARY, PROJECTS, APPROVED):
+        child(root,name).mkdir(exist_ok=True)
+    write(root/CONFIG, {'version':1,'references':[LIBRARY, *dict.fromkeys(roots)]})
+    return {'workspace':str(root),'config':str(root/CONFIG)}
+
+def config(root):
+    if not (root/CONFIG).is_file():
+        raise ValueError('找不到工作区，请用 -w <目录> init 创建')
+    d=load(root/CONFIG)
+    if d.get('version')!=1 or not isinstance(d.get('references'),list):
+        raise ValueError('不支持的工作区配置')
+    return d
+
+def index(root):
+    folders=list(dict.fromkeys((root/Path(f).expanduser()).resolve() for f in config(root)['references']))
+    entries=scan(folders)
+    path=root/'index.json'
+    with TemporaryDirectory(dir=root) as d:
+        tmp=Path(d)/'index.json'
+        write(tmp, entries)
+        tmp.replace(path)
+    return {'count':len(entries),'index':str(path),'by_type':dict(Counter(
+        next(s for s in TYPES if e['file'].lower().endswith(s)) for e in entries))}
+
+def project(root, name):
+    p=child(child(root,PROJECTS),name)
+    if not (p/'project.json').is_file() or load(p/'project.json').get('name')!=name:
+        raise ValueError('找不到项目或项目名大小写不一致 '+name)
+    return p
+
+def transfer(src,dst):
+    with src.open('rb') as a,dst.open('xb') as b:
+        shutil.copyfileobj(a,b)
+
+def create(root, name, brief='', inputs=()):
+    parent=child(root,PROJECTS)
+    p=child(parent,name)
+    if p.exists(): raise ValueError('项目已存在 '+str(p))
+    with TemporaryDirectory(dir=parent) as t:
+        new=Path(t)/name
+        new.mkdir()
+        for sub in (INPUT,DRAFT,OUTPUT):
+            (new/sub).mkdir()
+        files=[]
+        for src in map(Path,inputs):
+            if not src.is_file() or not src.name.lower().endswith(TYPES):
+                raise ValueError('不存在或不支持的输入文件 '+str(src))
+            dst=new/INPUT/src.name
+            transfer(src,dst)
+            files.append({'file':dst.name, 'sha256':digest(dst)})
+        write(new/'project.json',dict(name=name,brief=brief,inputs=files))
+        (new/'制作记录.md').write_text('# '+name+'\n\n'+brief+
+                '\n\n## 参考与授权\n\n## 比例、风格与活动件\n\n## 版本反馈与验收\n',encoding='utf8')
+        new.rename(p)
+    return {'project':str(p),'draft':str(p/DRAFT),'inputs':len(files)}
+
+def versions(folder):
+    if not folder.exists(): return []
+    return sorted(int(x.name[1:]) for x in folder.iterdir() if re.fullmatch(r'v\d{3,}',x.name))
+
+def status(root,name):
+    parent=child(root,PROJECTS)
+    if not name:
+        return {'workspace':str(root),'projects':sorted(x.name for x in parent.iterdir()
+                    if x.is_dir() and not linked(x) and (x/'project.json').is_file())}
+    p=project(root,name)
+    return {'project':str(p),'brief':load(p/'project.json')['brief'],
+            'inputs':sorted(x.name for x in child(p,INPUT).iterdir() if x.is_file()),
+            'versions':versions(child(p,OUTPUT)),
+            'accepted':versions(child(child(root,APPROVED),name))}
+
+def publish(root,name,source,note,clip=None):
+    from preview import sheet, motion
+    folder=child(project(root,name),OUTPUT)
+    number=max(versions(folder),default=0)+1
+    version=f'v{number:03}'
+    dest=child(folder,version)
+    filename=f'{name}_{version}.bbmodel'
+    if Path(source).suffix.lower()!='.bbmodel': raise ValueError('需要 .bbmodel 文件')
+    with TemporaryDirectory(dir=folder) as t:
+        pending=Path(t)/version
+        pending.mkdir()
+        model=pending/filename
+        transfer(Path(source),model)
+        d=load(model)
+        summary=check(d,True)
+        sheet(d).save(pending/'preview.png')
+        if clip: motion(d,clip,pending/'motion.gif')
+        hashes={x.name:digest(x) for x in pending.iterdir()}
+        write(pending/'report.json',dict(project=name,version=number,note=note,clip=clip,
+                    date=datetime.now(timezone.utc).isoformat(),sha256=hashes,review=summary))
+        if dest.exists(): raise ValueError('版本已存在')
+        pending.rename(dest)
+    return {'model':str(dest/filename),'preview':str(dest/'preview.png'),
+            'version':number,'notes':summary['notes'],'accepted':False}
+
+def accept(root,name,number):
+    if number<=0: raise ValueError('需要有效版本号')
+    version=f'v{number:03}'
+    src=child(child(project(root,name),OUTPUT),version)
+    parent=child(child(root,APPROVED),name)
+    dest=child(parent,version)
+    if dest.exists(): raise ValueError('已归档，拒绝覆盖')
+    parent.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=parent) as t:
+        pending=Path(t)/version
+        pending.mkdir()
+        report=pending/'report.json'
+        transfer(src/'report.json',report)
+        info=load(report)
+        expected={name+'_'+version+'.bbmodel','preview.png'}
+        if info.get('clip'): expected.add('motion.gif')
+        if info['version']!=number or info['project']!=name or set(info['sha256'])!=expected:
+            raise ValueError('报告与项目不匹配')
+        for file in expected:
+            path=src/file
+            if linked(path): raise ValueError('禁止归档链接')
+            transfer(path,pending/file)
+            if digest(pending/file)!=info['sha256'][file]:
+                raise ValueError('交付文件有改动，请重新生成版本 '+file)
+        pending.rename(dest)
+    return {'accepted':str(dest)}
+
+def demo(root,name):
+    from demo import build
+    p=child(child(root,PROJECTS),name)
+    if not p.exists(): create(root,name,'原创手持扫描器，校验方块、纹理与活动件。')
+    elif load(project(root,name)/'project.json')['brief']!='原创手持扫描器，校验方块、纹理与活动件。':
+        raise ValueError('同名项目已有其他用途，请另选示例名称')
+    with TemporaryDirectory(dir=p) as t:
+        source=Path(t)/'kite.bbmodel'
+        write(source,build())
+        return publish(root,name,source,'生成扫描器演示，电芯与遮光板联动。','survey')
+
+def doctor():
+    from importlib.metadata import version, PackageNotFoundError
+    try: pillow=version('Pillow')
+    except PackageNotFoundError: pillow=None
+    return {'python':sys.version.split()[0],'python_path':sys.executable,'pillow':pillow,
+            'ready':sys.version_info>=(3,10) and bool(pillow) and tuple(map(int,pillow.split('.')[:2]))>=(10,1),
+            'ffmpeg':shutil.which('ffmpeg'),'ffprobe':shutil.which('ffprobe')}
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Blockbench 本地制作工坊')
+    parser.add_argument('-w','--workspace',type=Path,default=Path.cwd())
+    sub=parser.add_subparsers(dest='task',required=True)
+    sub.add_parser('doctor',help='诊断环境')
+    sub.add_parser('init',help='初始化工作区').add_argument('--ref',action='append',default=[])
+    sub.add_parser('scan',help='只读索引素材库')
+    sub.add_parser('inspect',help='检查单个素材').add_argument('file',type=Path)
+    s=sub.add_parser('study',help='汇总选定的方块模型风格')
+    s.add_argument('files',type=Path,nargs='+')
+    s=sub.add_parser('frames',help='按指定秒数从本地视频截取参考帧')
+    s.add_argument('file',type=Path)
+    s.add_argument('output',type=Path)
+    s.add_argument('seconds',nargs='+',type=float)
+    sub.add_parser('status',help='查看项目或版本').add_argument('id',nargs='?')
+    sub.add_parser('demo',help='制作原创示例').add_argument('id',nargs='?',default='Kite-03')
+    s=sub.add_parser('new',help='建立独立项目，可复制多份输入')
+    s.add_argument('id')
+    s.add_argument('--brief',default='')
+    s.add_argument('--input',action='append',default=[])
+    s=sub.add_parser('publish',help='生成本地候选版本')
+    s.add_argument('id')
+    s.add_argument('file',type=Path)
+    s.add_argument('--note',required=True)
+    s.add_argument('--clip')
+    s=sub.add_parser('accept',help='按版本号验收归档')
+    s.add_argument('id')
+    s.add_argument('--version',type=int,required=True)
+    s=sub.add_parser('render',help='输出四视图 PNG 或指定片段 GIF')
+    s.add_argument('file',type=Path)
+    s.add_argument('output',type=Path)
+    s.add_argument('--clip')
+    s.add_argument('--view',default='hero',choices=['hero','side','top','rear','front'])
+    s.add_argument('--start',type=float,default=0)
+    s.add_argument('--end',type=float)
+    s.add_argument('--fps',type=int,default=18)
+    a=parser.parse_args(argv)
+    root=a.workspace.expanduser().resolve()
+    if a.task=='doctor':return doctor()
+    if a.task=='init':return start(root,a.ref)
+    if a.task=='inspect':return inspect(a.file)
+    if a.task=='study':
+        from study import summarize
+        return summarize(a.files)
+    if a.task=='frames':
+        from study import frames
+        return frames(a.file,a.output,a.seconds)
+    if a.task=='render':
+        from preview import sheet, motion
+        d=load(a.file)
+        if a.clip:
+            if a.output.suffix.lower()!='.gif': raise ValueError('动画使用 .gif 扩展名')
+            motion(d,a.clip,a.output,a.fps,a.view,a.start,a.end)
+        else:
+            if a.output.suffix.lower()!='.png': raise ValueError('四视图使用 .png 扩展名')
+            im=sheet(d)
+            with a.output.open('xb') as f: im.save(f,format='PNG')
+        return {'output':str(a.output.resolve())}
+    config(root)
+    if a.task=='scan':return index(root)
+    if a.task=='new':return create(root,a.id,a.brief,a.input)
+    if a.task=='status':return status(root,a.id)
+    if a.task=='demo':return demo(root,a.id)
+    if a.task=='publish':return publish(root,a.id,a.file,a.note,a.clip)
+    if a.task=='accept':return accept(root,a.id,a.version)
+
+if __name__=='__main__':
+    try:
+        res=main()
+        print(json.dumps(res,ensure_ascii=False,indent=2,allow_nan=False))
+        if res.get('ready') is False: sys.exit(1)
+    except (ValueError,OSError,ImportError,KeyError,IndexError,TypeError,AttributeError,
+            ArithmeticError,subprocess.SubprocessError) as ex:
+        sys.exit('操作未完成，检查输入和环境。'+str(ex))

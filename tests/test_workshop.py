@@ -1,0 +1,152 @@
+"""Run with python -m unittest discover -s tests -v (no game, private assets or network)."""
+import copy
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/'skills'/'minecraft-weapon'/'scripts')]
+import install
+from tools import release
+from inspect_asset import check, digest, inspect, load
+from demo import build
+from craft import Model
+from preview import motion, sample
+from study import summarize
+import workshop as w
+
+class Cases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model=build()
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root=Path(temp.name)/'中文 工坊'
+        self.external=Path(temp.name)/'外部 参考'
+        self.external.mkdir()
+        self.src=self.external/'浅蓝.bbmodel'
+        w.write(self.src,self.model)
+        self.orig=digest(self.src)
+        w.start(self.root,[self.external])
+    def test_workspace(self):
+        self.assertEqual(w.index(self.root)['count'],1)
+        with self.assertRaises(ValueError):w.start(self.root,[])
+        name='蓝色 01'
+        w.create(self.root,name,'初稿',[self.src])
+        self.assertEqual(w.status(self.root,None)['projects'],[name])
+        self.assertEqual(w.status(self.root,name)['inputs'],[self.src.name])
+        self.assertEqual(digest(w.project(self.root,name)/w.INPUT/self.src.name),self.orig)
+        with self.assertRaises(ValueError):w.create(self.root,name)
+        with self.assertRaises(FileExistsError):w.create(self.root,'重复输入','',[self.src]*2)
+        self.assertFalse((self.root/w.PROJECTS/'重复输入').exists())
+        self.assertEqual(len(summarize([self.src])['samples']),1)
+        self.assertEqual(digest(self.src),self.orig)
+    def test_traversal(self):
+        for name in ('','..','../X','a/b','a\\b','AUX','NUL','con','a.','.. ','*','a:b'):
+            with self.assertRaises(ValueError):w.create(self.root,name)
+    def test_invalid_model(self):
+        for mutation in ('hierarchy','texture','time','target','image'):
+            d=copy.deepcopy(self.model)
+            tr=d['animations'][0]['animators']
+            if mutation=='hierarchy':d['outliner'].append('invalid')
+            if mutation=='texture':d['elements'][0]['faces']['up']['texture']=100
+            if mutation=='time':next(iter(tr.values()))['keyframes'][0]['time']=-1
+            if mutation=='target':tr['invalid']=tr.pop(next(iter(tr)))
+            if mutation=='image':d['textures'][0]['source']=''
+            with self.assertRaises(ValueError):check(d,True)
+    def test_existing_input_and_animation(self):
+        self.assertGreater(inspect(self.src)['cubes'],50)
+        self.assertEqual(check(self.model,True)['notes'],[])
+        d=copy.deepcopy(self.model)
+        track=next(iter(d['animations'][0]['animators'].values()))['keyframes']
+        self.assertEqual(sample(track,0),(0,0,0))
+        self.assertEqual(sample(track,.15),(.5,1.5,-1.5))
+        track[0]['interpolation']='step'
+        self.assertEqual(sample(track,.15),(0,0,0))
+        track[0]['data_points'][0]['x']='variable.position'
+        with self.assertRaises(ValueError):sample(track,.15)
+        gif=self.root/'clip.gif'
+        motion(self.model,'survey',gif,fps=10,start=.3,end=.6)
+        with Image.open(gif) as result:self.assertEqual(result.n_frames,3)
+        with self.assertRaises(ValueError):motion(self.model,'missing',gif)
+    def test_authoring(self):
+        m=Model('sample')
+        g=m.group('body')
+        m.box(g,'core',(0,0,0),(2,3,4),'#436789',rotation=(10,0,0))
+        dst=self.root/'sample.bbmodel'
+        m.save(dst)
+        with self.assertRaises(FileExistsError):m.save(dst)
+        self.assertEqual(inspect(dst)['tilted'],1)
+        self.assertEqual(len(load(dst)['textures']),1)
+    def test_versions(self):
+        w.create(self.root,'test')
+        a=w.publish(self.root,'test',self.src,'first')
+        b=w.publish(self.root,'test',self.src,'second')
+        self.assertEqual(w.status(self.root,'test')['versions'],[1,2])
+        self.assertEqual(w.status(self.root,'test')['accepted'],[])
+        self.assertEqual(digest(a['model']),self.orig)
+        saved=Path(w.accept(self.root,'test',1)['accepted'])
+        self.assertEqual(digest(saved/Path(a['model']).name),self.orig)
+        with self.assertRaises(ValueError):w.accept(self.root,'test',1)
+        Path(b['model']).write_bytes(b'edited')
+        with self.assertRaises(ValueError):w.accept(self.root,'test',2)
+        self.assertEqual(w.status(self.root,'test')['accepted'],[1])
+        self.assertEqual(digest(self.src),self.orig)
+    def test_rollback(self):
+        w.create(self.root,'test')
+        with patch('preview.sheet',side_effect=ValueError('invalid')):
+            with self.assertRaises(ValueError):w.publish(self.root,'test',self.src,'fail')
+        self.assertEqual(list((w.project(self.root,'test')/w.OUTPUT).iterdir()),[])
+    def test_install(self):
+        home=self.root/'home'
+        dest=home/'skills'/install.PUBLIC
+        install.run(home)
+        self.assertTrue((dest/'SKILL.md').exists())
+        self.assertIn('已是',install.run(home))
+        subprocess.run([sys.executable,str(dest/'scripts'/'workshop.py'),'doctor'],
+                       check=True,stdout=subprocess.DEVNULL)
+        install.run(home,remove=True)
+        self.assertFalse(dest.exists())
+        self.assertEqual(len(list((home/'workshop-backups').iterdir())),1)
+        install.run(home)
+        (dest/'SKILL.md').write_text('edited',encoding='utf8')
+        with self.assertRaises(ValueError):install.run(home)
+        self.assertEqual((dest/'SKILL.md').read_text(),'edited')
+    def test_guard(self):
+        paths=(ROOT/'public-files.txt').read_text(encoding='utf8')
+        self.assertIn('install.py',release.allowed(paths))
+        for path in ['private/x.py','skills/other/SKILL.md','tests/raw.bbmodel',
+                     'tools/../x.py','skills/minecraft-weapon/ref.png','tools/private/a.py']:
+            with self.assertRaises(ValueError):release.allowed(paths+path+'\n')
+        for data in (b'\0', b'a'*500, b'Q'+b':/user/asset', b'ghp_'+b'A'*22):
+            with self.assertRaises(ValueError):release.screen('sample',data)
+    def test_staged_and_history(self):
+        repo=self.root/'isolation'
+        repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git','-c','user.name=Example','-c',
+                'user.email=example@localhost',*args],cwd=repo,stderr=subprocess.STDOUT)
+        git('init','-q')
+        (repo/'public-files.txt').write_bytes(b'public-files.txt\n')
+        git('add','public-files.txt')
+        with patch.object(release,'ROOT',repo):
+            self.assertEqual(len(release.audit()),1)
+            git('commit','-qm','first')
+            (repo/'private').mkdir()
+            (repo/'private'/'sample.png').write_bytes(b'placeholder')
+            git('add','-f','private/sample.png')
+            with self.assertRaises(ValueError):release.audit()
+            git('commit','-qm','unwanted')
+            git('rm','--cached','private/sample.png')
+            git('commit','-qm','removed')
+            self.assertEqual(len(release.audit()),1)
+            with self.assertRaises(ValueError):release.history()
+
+if __name__=='__main__':
+    unittest.main()

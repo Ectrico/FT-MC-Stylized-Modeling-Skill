@@ -1,0 +1,86 @@
+# Minecraft Weapon Skills
+
+用 Codex 和 Blockbench 制作可编辑的 Minecraft 游戏枪械与手持道具。你可以从描述开始，也可以带上自己的模型、风格样本和动作视频。每次出稿都会得到独立版本、四视图和检查报告。
+
+**第一次使用可以直接说**
+
+> $minecraft-weapon 帮我在当前目录建工坊，运行原创扫描器示例，把工程、四视图和动画预览给我看。先不要验收。
+
+## 安装和更新
+
+1. 解压发行包或克隆仓库，打开包含 `install.py` 的目录。需要 Python 3.10 或更新版本。用 `python skills/minecraft-weapon/scripts/workshop.py doctor` 查看环境。若缺渲染依赖，在同一 Python 环境运行 `python -m pip install "Pillow>=10.1"`。视频功能另需 ffmpeg 和 ffprobe。
+2. Windows 双击 `安装.cmd`，其他系统运行 `python install.py`。安装器只复制本地文件，不联网。默认目标为 `$CODEX_HOME/skills/minecraft-weapon`，未设置时为 `~/.codex/skills/minecraft-weapon`。
+3. 重启 Codex，在模型项目里发上面的提示词。用 Blockbench 5 打开生成的 `.bbmodel` 检查工程。预览及检查工具可独立运行。
+4. 更新时重新运行安装器。已安装内容相同时不重复复制，有手改则停下。`python install.py --remove` 将受管理的安装移至 Codex 主目录的 `workshop-backups`。更新时也会备份旧版，项目与素材独立保留。
+
+## 做自己的模型
+
+**有参考时**
+
+> $minecraft-weapon 我把目标侧视图、俯视图和两把我做过的样本放在工坊的素材库里了。请用样本判断材质和细节密度，为目标做一个可编辑的方块模型。保留可动件分组，先出第一版四视图。
+
+**已有模型时**
+
+> $minecraft-weapon 根据我给的工程和视频做一段第一人称检视，保留原材质和其他动画。重点核对手腕入画角度、换手接重和收尾，列出需要我在编辑器里复核的时间点。
+
+**迭代和验收时**
+
+> $minecraft-weapon 延续上个项目，第二版的握把位置保留，只修背面接缝，出第三版。
+
+> $minecraft-weapon 这个项目的第三版验收通过，请归档。
+
+素材学习发生在你的工作区。工具汇总选定样本的方块、色样、UV 密度和动作信息，Codex 结合目标视角与反馈编写本次的制作脚本。样本越有代表性，风格越好判断。没有固定的样本数，也不更新模型权重。请使用有权处理的素材。
+
+## 文件放在哪里
+
+默认在当前项目的 `workspaces/工坊` 工作。可以在请求里指定任意单独工作区，或用命令行的 `-w` 参数。外部素材库只登记路径。无需把素材放在安装目录或上传到仓库。
+
+```text
+工坊/
+  workspace.json          本机素材库路径
+  素材库/                  多个项目共用，可以再分子目录
+  index.json              执行 scan 后生成的本地索引
+  制作项目/<项目名>/
+    project.json          简报与输入摘要
+    制作记录.md            参考来源、制作判断、验收意见
+    输入/                  指定素材的副本
+    草稿/                  本次建模脚本和工程副本
+    输出/v001/             模型、preview.png、report.json、可选 motion.gif
+  已验收/<项目名>/v001/     明确通过后生成的独立快照
+```
+
+## 无需 Codex 的本地体验
+
+在仓库根目录用 PowerShell 运行。下面使用新的演示工作区，已有工作区跳过初始化。
+
+```powershell
+$cli = "skills/minecraft-weapon/scripts/workshop.py"
+$w = "./workspaces/演示"
+python $cli -w $w init
+python $cli -w $w demo
+python $cli -w $w status Kite-03
+```
+
+示例使用 68 个方块和 5 个分组生成原创扫描器 Kite-03，包含内嵌贴图与一段 2.4 秒的动画。重复运行会生成下一版。`publish` 也只在本机出稿。更多操作见 [工作区手册](skills/minecraft-weapon/references/workshop.md)、[造型与贴图](skills/minecraft-weapon/references/modeling.md) 和 [动画复查](skills/minecraft-weapon/references/animation.md)。
+
+## 能力范围
+
+| 任务 | 当前支持 |
+| --- | --- |
+| 新建与修改 | 用 Python 编排方块、层级、像素材质、UV 图集和数字关键帧。生成 Blockbench 5 自由工程。现有项目需针对实际结构调整 |
+| 读取 | 未压缩 bbmodel、标准 Bedrock 几何与动画 JSON、图片尺寸、OBJ 顶点范围、视频元数据及指定秒数抽帧。FBX 和 GLB 只登记 |
+| 预览 | 内嵌 PNG 的方块工程或白模，正交四视图、数字分组动画的局部 GIF |
+| 复核 | 相机、特殊插值、表达式、网格、贴图表现和游戏状态机需在对应软件复查。工具不直接把视频或网格转换成成品，也不自动部署模组 |
+
+## 开发与公开发布
+
+开发者克隆后运行 `python tools/release.py hooks` 启用本地检查。根仓库只管理经过人工审查、列入 `public-files.txt` 的通用源码与文档。`private/` 可管理本地私有扩展，`workspaces/` 存制作文件，两者均不进入发行清单。本地扩展可通过 `python install.py --extra <可信扩展目录>` 单独安装，该命令会复制扩展中的本机配置。
+
+```powershell
+python -m unittest discover -s tests -v
+python tools/release.py staged
+python tools/release.py history
+python tools/release.py zip
+```
+
+`staged` 核对暂存区。`history` 检查可达提交的文件及提交说明。`zip` 从已提交的 HEAD 清单打包到 `dist/`，拒绝覆盖已有文件。仅分发该压缩包，或经检查后推送外层 Git 仓库。**不要直接压缩或拖拽整个开发目录上传。** 检查会阻止未登记路径、二进制、链接和部分敏感内容。字符串规则无法判断一段文字或代码的归属，仍需人工审查新增内容与 Git 作者信息。
